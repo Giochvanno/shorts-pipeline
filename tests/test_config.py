@@ -113,6 +113,13 @@ def _set(section: str, key: str, value: Any) -> Mutator:
         pytest.param(
             _set("captions", "highlight_color", "#123456"), "palette", id="caption-off-palette"
         ),
+        pytest.param(_set("safe_zone", "right", 500), "right", id="zone-out-of-range"),
+        pytest.param(_set("safe_zone", "left", 300), "600 px for text", id="zone-no-room"),
+        pytest.param(
+            lambda d: d["captions"].update({"bottom_margin_ratio": 0.22}),
+            "bottom_margin_ratio",
+            id="old-caption-margin",  # replaced by safe_zone.bottom
+        ),
     ],
 )
 def test_broken_series_is_rejected(config_dir: Path, mutate: Mutator, message: str) -> None:

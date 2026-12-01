@@ -52,8 +52,17 @@ captions:
   font: Montserrat ExtraBold
   words_per_chunk: 3
   highlight_color: "#C1666B"  # from the palette
-  bottom_margin_ratio: 0.22  # share of frame height kept free at the bottom
   timing_source: tts  # tts: word timings from the voice provider (whisper if it has none) | whisper
+
+# What the Shorts player covers, px of 1080x1920: no hook or caption text there.
+# Published figures disagree (bottom 300-672 px, right 96-192 px): top and right follow
+# the cautious ones, bottom sits above most. The hook goes where captions go later (they
+# wait for it), or up top if the review saw the subject low. Check: pipeline layout --video N
+safe_zone:
+  top: 240      # search, menu
+  bottom: 480   # channel, Subscribe, title, sound
+  left: 60
+  right: 192    # like, dislike, comment, share, remix
 
 music:
   moods: [curious, light]

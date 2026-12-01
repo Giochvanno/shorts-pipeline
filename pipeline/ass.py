@@ -31,7 +31,8 @@ class CaptionStyle:
     highlight: str  # "#RRGGBB", the word being spoken
     outline: int
     margin_v: int  # px from the bottom edge, clear of YouTube's own buttons
-    margin_h: int
+    margin_l: int
+    margin_r: int  # wider than the left one: the like and share buttons are on the right
     width: int = 1080
     height: int = 1920
 
@@ -73,7 +74,7 @@ def header(style: CaptionStyle) -> str:
             " BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding",
             f"Style: Default,{style.font},{style.size},{color},{color},&H00000000&,&H00000000&,"
             f"0,0,0,0,100,100,0,0,1,{style.outline},0,2,"
-            f"{style.margin_h},{style.margin_h},{style.margin_v},1",
+            f"{style.margin_l},{style.margin_r},{style.margin_v},1",
             "",
             "[Events]",
             "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text",

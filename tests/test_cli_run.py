@@ -4,10 +4,12 @@ from pathlib import Path
 
 import pytest
 
-from pipeline.cli import DB_NAME, LOG_NAME, main, pick_topic
+from pipeline.artifacts import read_meta
+from pipeline.cli import CONTROL_FRAME, DB_NAME, LOG_NAME, main, pick_topic
 from pipeline.media import probe
 from pipeline.runner import DEFAULT_STEPS
 from pipeline.state import StateStore, StepStatus
+from pipeline.steps import render
 
 
 @pytest.mark.usefixtures("ffmpeg")
@@ -135,3 +137,36 @@ def test_recheck_of_an_unknown_video_is_an_error(
 
     assert code == 2
     assert "42" in capsys.readouterr().err
+
+
+@pytest.mark.usefixtures("ffmpeg")
+def test_layout_rerenders_an_old_video_and_draws_the_control_frame(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    runs = tmp_path / "runs"
+    assert main(["run", "--series", "fact-of-day", "--runs-dir", str(runs)]) == 0
+    video = runs / "1" / render.OUTPUT
+    meta = read_meta(video)
+    assert meta is not None
+    # Rendered before the safe zone: an older render version in the cache key.
+    (video.parent / f"{video.name}.meta.json").write_text('{"input_hash": "old"}', encoding="utf-8")
+    capsys.readouterr()
+
+    assert main(["layout", "--video", "1", "--runs-dir", str(runs)]) == 0
+    out = capsys.readouterr().out
+    assert "re-rendered with today's layout" in out
+    frame = probe(runs / "1" / CONTROL_FRAME)
+    assert (frame.width, frame.height) == (1080, 960)  # hook + first caption, half size
+
+    assert main(["layout", "--video", "1", "--runs-dir", str(runs)]) == 0
+    assert "up to date" in capsys.readouterr().out
+
+
+def test_layout_of_an_unfinished_video_is_refused(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    with StateStore(tmp_path / DB_NAME) as store:
+        store.create_video("fact-of-day", "t", ["script"])
+
+    assert main(["layout", "--video", "1", "--runs-dir", str(tmp_path)]) == 2
+    assert "finish the video first" in capsys.readouterr().err

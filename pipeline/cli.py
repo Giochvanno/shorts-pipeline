@@ -33,10 +33,14 @@ from pipeline.config import (
 from pipeline.costs import Ledger
 from pipeline.env import load_env
 from pipeline.logs import get_logger, log_to_file
+from pipeline.media import MediaError
 from pipeline.runner import RetryPolicy, Runner, VideoReport
 from pipeline.state import ReviewRecord, StateStore, StepStatus, UnknownVideoError
+from pipeline.steps import captions as captions_step
+from pipeline.steps import render as render_step
+from pipeline.steps import script as script_step
 from pipeline.steps import voice as voice_step
-from pipeline.steps.base import StepError
+from pipeline.steps.base import StepContext, StepError
 
 DB_NAME = "pipeline.db"
 LOG_NAME = "pipeline.log.jsonl"
@@ -99,6 +103,14 @@ def build_parser() -> argparse.ArgumentParser:
     recheck.add_argument("--video", type=int, required=True)
     recheck.add_argument("--runs-dir", type=Path, default=Path("runs"))
     recheck.add_argument("--stt", choices=["real", "fake"], default="real")
+
+    layout = sub.add_parser(
+        "layout",
+        help="re-render a finished video with today's layout (free) and save safe_zone.png:"
+        " its hook and a caption with what the Shorts player covers shaded red",
+    )
+    layout.add_argument("--video", type=int, required=True)
+    layout.add_argument("--runs-dir", type=Path, default=Path("runs"))
     return parser
 
 
@@ -340,6 +352,55 @@ def recheck_command(args: argparse.Namespace) -> int:
     return 0
 
 
+CONTROL_FRAME = "safe_zone.png"
+
+
+def layout_command(args: argparse.Namespace) -> int:
+    try:
+        with StateStore(args.runs_dir / DB_NAME) as store:
+            video = store.video(args.video)
+    except UnknownVideoError as e:
+        print(f"error  {e}", file=sys.stderr)
+        return 2
+    run_dir = args.runs_dir / str(video.id)
+    if not (run_dir / render_step.OUTPUT).exists():
+        print(f"error  {run_dir / render_step.OUTPUT} not found: finish the video first",
+              file=sys.stderr)  # fmt: skip
+        return 2
+    channel = load_channel()
+    series = load_series(video.series_id)
+    fake = build_adapters(channel.models, fake=True)  # rendering calls no service
+    ctx = StepContext(
+        video_id=video.id,
+        topic=video.topic,
+        series=series,
+        run_dir=run_dir,
+        llm_heavy=fake.llm_heavy,
+        llm_light=fake.llm_light,
+        tts=fake.tts,
+        images=fake.images,
+        stt=fake.stt,
+        language=channel.channel.language,
+    )
+    output = run_dir / CONTROL_FRAME
+    try:
+        result = render_step.run(ctx)
+        hook_words = len(script_step.load(run_dir).scenes[0].narration.split())
+        _, chunks = captions_step.load(run_dir)
+        times = [0.5]  # the hook is on screen from the start
+        after = [c for c in chunks if c.first >= hook_words]
+        if after:
+            times.append((after[0].start + after[0].end) / 2)
+        render_step.control_frame(run_dir / render_step.OUTPUT, output, series.safe_zone, times)
+    except (StepError, MediaError) as e:
+        print(f"error  {e}", file=sys.stderr)
+        return 2
+    video_state = "up to date" if result.cached else "re-rendered with today's layout"
+    print(f"video {video.id}: {video_state} -> {run_dir / render_step.OUTPUT}")
+    print(f"control frame (red = covered by the Shorts player): {output}")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
@@ -351,5 +412,7 @@ def main(argv: list[str] | None = None) -> int:
         return status_command(args)
     if args.command == "recheck":
         return recheck_command(args)
+    if args.command == "layout":
+        return layout_command(args)
     parser.print_help()
     return 0

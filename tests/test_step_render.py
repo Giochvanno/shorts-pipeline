@@ -13,6 +13,7 @@ import pytest
 from pipeline.adapters.images.fake import gradient_png
 from pipeline.artifacts import read_meta
 from pipeline.ass import CaptionStyle, build_ass
+from pipeline.config import SafeZone
 from pipeline.media import MediaError, probe
 from pipeline.steps import captions, render, script, visuals, voice
 from pipeline.steps.base import StepContext, StepError
@@ -24,6 +25,7 @@ pytestmark = pytest.mark.usefixtures("ffmpeg")
 
 NAVY = (46, 64, 87)
 RED = (193, 102, 107)
+ZONE = SafeZone(top=240, bottom=480, left=60, right=192)
 
 
 def _solid(path: Path, colour: tuple[int, int, int]) -> Path:
@@ -97,7 +99,13 @@ def two_scenes(tmp_path: Path) -> dict[str, Path]:
     }
 
 
-def _render(files: dict[str, Path], out: Path, *, music: Path | None = None) -> Path:
+def _render(
+    files: dict[str, Path],
+    out: Path,
+    *,
+    music: Path | None = None,
+    hook_at: render.HookPlace = "low",
+) -> Path:
     render.render_video(
         frames=[files["a"], files["b"]],
         scene_weights=[1, 1],
@@ -106,6 +114,8 @@ def _render(files: dict[str, Path], out: Path, *, music: Path | None = None) -> 
         hook="This one sounds made up.",
         font=files["font"],
         output=out,
+        zone=ZONE,
+        hook_at=hook_at,
         music=music,
     )
     return out
@@ -244,12 +254,19 @@ CAPTION_STYLE = CaptionStyle(
     color="#FFFFFF",
     highlight="#F4D35E",
     outline=render.CAPTION_OUTLINE,
-    margin_v=422,
-    margin_h=render.CAPTION_MARGIN_H,
+    margin_v=ZONE.bottom + render.TEXT_GAP,
+    margin_l=ZONE.left + render.TEXT_GAP,
+    margin_r=ZONE.right + render.TEXT_GAP,
 )
-BAND = (0, 330, W, 380)  # where a one-line caption sits with margin_v=422
-BOTTOM_ZONE = (0, 395, W, H)  # covered by YouTube's own buttons: must stay empty
-SIDES = [(0, 300, 12, H), (W - 12, 300, W, H)]
+# The safe zone at 1/4 size: what the Shorts player covers. No text may land there.
+Q_TOP, Q_BOTTOM = ZONE.top // 4, (1920 - ZONE.bottom) // 4  # 60, 360
+COVERED = [
+    (0, 0, W, Q_TOP),  # search, menu
+    (0, Q_BOTTOM, W, H),  # channel, Subscribe, title
+    (0, Q_TOP, ZONE.left // 4, Q_BOTTOM),
+    (W - ZONE.right // 4, Q_TOP, W, Q_BOTTOM),  # like, comment, share
+]
+BAND = (0, Q_BOTTOM - 50, W, Q_BOTTOM)  # where a one-line caption sits, just above the zone
 
 
 def _frame_rgb(video: Path, at_s: float) -> bytes:
@@ -292,9 +309,10 @@ def captioned(tmp_path: Path, ffmpeg: None) -> Path:
         scene_weights=[1, 1],
         voice=_tone(tmp_path / "voice.wav", 4.0, gaps=True),
         duration_s=4.0,
-        hook="This one sounds made up.",
+        hook="",  # the hook shares the caption band; these tests look at captions alone
         font=render.font_path("Montserrat ExtraBold"),
         output=out,
+        zone=ZONE,
         subtitles=subtitles,
     )
     return out
@@ -312,24 +330,67 @@ def test_no_caption_before_the_first_word_or_after_it_lingers(captioned: Path) -
     assert _count(_frame_rgb(captioned, 3.8), BAND, _white) == 0  # 3.1 s + 0.3 s linger
 
 
-def test_caption_stays_out_of_youtube_buttons_and_off_the_edges(captioned: Path) -> None:
+def _ink(r: int, g: int, b: int) -> bool:
+    return _white(r, g, b) or _yellow(r, g, b)
+
+
+def test_caption_stays_out_of_what_the_shorts_player_covers(captioned: Path) -> None:
     frame = _frame_rgb(captioned, 2.5)
 
-    def ink(r: int, g: int, b: int) -> bool:
-        return _white(r, g, b) or _yellow(r, g, b)
+    assert _count(frame, BAND, _ink) > 60
+    assert [_count(frame, region, _ink) for region in COVERED] == [0, 0, 0, 0]
 
-    assert _count(frame, BOTTOM_ZONE, ink) == 0
-    assert all(_count(frame, side, ink) == 0 for side in SIDES)
+
+@pytest.mark.parametrize("hook_at", ["low", "high"])
+def test_hook_stays_out_of_what_the_shorts_player_covers(
+    two_scenes: dict[str, Path], tmp_path: Path, hook_at: render.HookPlace
+) -> None:
+    frame = _frame_rgb(_render(two_scenes, tmp_path / "out.mp4", hook_at=hook_at), 0.5)
+
+    assert _count(frame, (0, 0, W, H), _white) > 100
+    assert [_count(frame, region, _white) for region in COVERED] == [0, 0, 0, 0]
+
+
+def test_the_hook_sits_where_captions_go_unless_the_subject_is_low(
+    two_scenes: dict[str, Path], tmp_path: Path
+) -> None:
+    """Frames keep their subject in the upper two thirds: the hook goes below it."""
+    low = _frame_rgb(_render(two_scenes, tmp_path / "low.mp4"), 0.5)
+    high = _frame_rgb(_render(two_scenes, tmp_path / "high.mp4", hook_at="high"), 0.5)
+    lower_third = (0, H * 2 // 3 - 40, W, Q_BOTTOM)
+    upper_third = (0, Q_TOP, W, H // 3)
+
+    assert _count(low, lower_third, _white) > 100 and _count(low, upper_third, _white) == 0
+    assert _count(high, upper_third, _white) > 100 and _count(high, lower_third, _white) == 0
+
+
+def test_the_hook_goes_up_only_when_the_review_saw_the_subject_low() -> None:
+    assert render.hook_place("lower") == "high"
+    assert [render.hook_place(p) for p in ("upper", "middle", "none", None)] == ["low"] * 4
+
+
+@pytest.mark.parametrize("lines", [1, 2, 3])
+def test_a_low_hook_ends_above_the_bottom_zone(lines: int) -> None:
+    top = render.hook_top(lines, "low", ZONE)
+    last_line_bottom = top + (lines - 1) * render.HOOK_FONT_SIZE * render.HOOK_LINE_SPACING
+    last_line_bottom += render.HOOK_FONT_SIZE * render.HOOK_LINE_SPACING
+
+    assert last_line_bottom <= 1920 - ZONE.bottom - render.TEXT_GAP
+    assert top > 1920 * 2 / 3 - 3 * render.HOOK_FONT_SIZE * render.HOOK_LINE_SPACING
 
 
 def test_step_draws_captions_but_not_over_the_hook(rendered: StepContext) -> None:
     words, _ = captions.load(rendered.run_dir)
     hook_words = len(script.load(rendered.run_dir).scenes[0].narration.split())
     video = rendered.run_dir / render.OUTPUT
-    during_hook = words[1].start + 0.1
     after_hook = words[hook_words + 1].start + 0.1
+    # The hook sits in the caption band now: while it is on screen the band must not
+    # change, which it would if captions of the hook's words were drawn over it.
+    early, late = (_count(_frame_rgb(video, words[i].start + 0.1), BAND, _white)
+                   for i in (1, hook_words - 1))  # fmt: skip
 
-    assert _count(_frame_rgb(video, during_hook), BAND, _white) == 0
+    assert early > 30
+    assert abs(early - late) <= early * 0.02
     assert _count(_frame_rgb(video, after_hook), BAND, _white) > 30
 
 
