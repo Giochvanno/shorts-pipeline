@@ -443,8 +443,11 @@ def test_costs_and_steps_move_to_two_accounts_and_keep_their_data(tmp_path: Path
 
 
 def test_status_shows_spend(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    # status reads the real clock: spend recorded "now", or this month is empty (it was,
+    # on 1 December, with spend dated in November).
+    now = datetime.now(UTC)
     with StateStore(tmp_path / DB_NAME) as store:
-        runner = _runner(store, tmp_path, _adapters(PricedImages(price=0.01)))
+        runner = _runner(store, tmp_path, _adapters(PricedImages(price=0.01)), now=now)
         video = runner.create_video("fact-of-day", TOPIC)
         runner.run_video(video)
         paid = store.video_cost(video)
@@ -452,7 +455,9 @@ def test_status_shows_spend(tmp_path: Path, capsys: pytest.CaptureFixture[str]) 
     assert main(["status", "--runs-dir", str(tmp_path)]) == 0
     out = capsys.readouterr().out
     assert paid > 0
-    assert f"${paid:.3f}" in out  # per video
+    (row,) = [line for line in out.splitlines() if TOPIC in line]
+    assert f"{paid:.3f}" in row  # per video
+    assert f"cash:                ${paid:.3f}" in out  # this month
     for line in ("cash:", "subscription credit:", "full cost:", "calls in all"):
         assert line in out
     assert "cash limit $0.90, of it images $0.75" in out

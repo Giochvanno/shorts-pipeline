@@ -285,10 +285,29 @@ class CaptionsConfig(_Strict):
     font: str = Field(min_length=1)
     words_per_chunk: int = Field(ge=1, le=6)
     highlight_color: HexColor
-    bottom_margin_ratio: float = Field(ge=0.05, le=0.5)
     # tts: when each word is spoken, as reported by the voice provider (whisper if it
     # reports nothing); whisper: as heard by speech recognition.
     timing_source: Literal["tts", "whisper"]
+
+
+class SafeZone(_Strict):
+    """What the Shorts player covers on a 1080x1920 frame, in px from each edge.
+
+    No hook or caption text goes there. Check a video with `pipeline layout --video N`.
+    """
+
+    top: int = Field(ge=0, le=600)  # search, menu
+    bottom: int = Field(ge=0, le=900)  # channel, Subscribe, title, sound
+    left: int = Field(ge=0, le=300)
+    right: int = Field(ge=0, le=400)  # like, dislike, comment, share, remix
+
+    @model_validator(mode="after")
+    def _room_for_text(self) -> Self:
+        if 1080 - self.left - self.right < 600:
+            raise ValueError("left + right leave less than 600 px for text")
+        if 1920 - self.top - self.bottom < 800:
+            raise ValueError("top + bottom leave less than 800 px for text")
+        return self
 
 
 class QaConfig(_Strict):
@@ -313,6 +332,7 @@ class SeriesConfig(_Strict):
     voice: VoiceConfig
     visual_bible: VisualBible
     captions: CaptionsConfig
+    safe_zone: SafeZone
     music: MusicConfig
     qa: QaConfig
 

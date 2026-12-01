@@ -6,6 +6,10 @@ music ducked under the voice. Still to come: Ken Burns motion, loudness normalis
 
 Captions skip the hook's words: the hook is already on screen in large type.
 
+Text stays out of the series' safe zone (what the Shorts player covers). The hook sits
+where captions go later, above the bottom zone: frames keep their subject in the upper
+two thirds. If the frame review saw scene 1's subject low, the hook goes up top instead.
+
 Text is drawn by FFmpeg, never by the image model. FFmpeg runs in a scratch
 folder with the font and text files next to it, so filter arguments only hold
 plain relative names: no Windows path escaping ("C\\:/...") anywhere.
@@ -17,9 +21,18 @@ import textwrap
 from collections.abc import Sequence
 from itertools import pairwise
 from pathlib import Path
+from typing import Literal
 
-from pipeline.artifacts import file_hash, input_hash, invalidate, is_cached, write_meta
+from pipeline.artifacts import (
+    file_hash,
+    input_hash,
+    invalidate,
+    is_cached,
+    read_meta,
+    write_meta,
+)
 from pipeline.ass import CaptionStyle, build_ass
+from pipeline.config import SafeZone
 from pipeline.media import MediaError, check_image, has_filter, run_ffmpeg
 from pipeline.steps import captions as captions_step
 from pipeline.steps import script as script_step
@@ -33,16 +46,17 @@ FONTS_DIR = Path(__file__).resolve().parents[2] / "assets" / "fonts"
 WIDTH, HEIGHT, FPS = 1080, 1920, 30
 CRF = 20  # visually clean, reasonable size
 # Bump when the filter graph changes, so cached videos are rebuilt.
-RENDER_VERSION = 2
+RENDER_VERSION = 3
 
 CAPTION_FONT_SIZE = 96  # readable on a phone; three words still fit one line
 CAPTION_OUTLINE = 6
-CAPTION_MARGIN_H = 90
+TEXT_GAP = 24  # px between text and the safe zone (outlines included)
 
 HOOK_FONT_SIZE = 84
-HOOK_LINE_CHARS = 16  # ~800 px at this size: safe margins at 1080 px wide
-HOOK_TOP_RATIO = 0.27  # upper third, clear of YouTube's bottom UI
+HOOK_LINE_CHARS = 15  # ~780 px at this size: fits between the side zones (828 px)
 HOOK_LINE_SPACING = 1.25
+
+HookPlace = Literal["low", "high"]
 
 
 def font_path(font_name: str) -> Path:
@@ -82,8 +96,26 @@ def wrap_hook(text: str) -> list[str]:
     return textwrap.wrap(text.strip(), width=HOOK_LINE_CHARS, break_long_words=False) or [""]
 
 
+def hook_place(subject_position: str | None) -> HookPlace:
+    """Low (where captions go later) unless the review saw scene 1's subject low."""
+    return "high" if subject_position == "lower" else "low"
+
+
+def hook_top(lines: int, place: HookPlace, zone: SafeZone) -> int:
+    """y of the hook's first line."""
+    if place == "high":
+        return zone.top + TEXT_GAP
+    return round(HEIGHT - zone.bottom - TEXT_GAP - lines * HOOK_FONT_SIZE * HOOK_LINE_SPACING)
+
+
 def _video_filters(
-    count: int, hook_lines: Sequence[str], hook_end_s: float, *, subtitles: bool
+    count: int,
+    hook_lines: Sequence[str],
+    hook_end_s: float,
+    *,
+    subtitles: bool,
+    zone: SafeZone,
+    place: HookPlace,
 ) -> list[str]:
     fit = (
         f"scale={WIDTH}:{HEIGHT}:force_original_aspect_ratio=increase,"
@@ -93,11 +125,12 @@ def _video_filters(
     parts.append("".join(f"[v{i}]" for i in range(count)) + f"concat=n={count}:v=1:a=0[vcat]")
 
     line_height = HOOK_FONT_SIZE * HOOK_LINE_SPACING
-    top = HEIGHT * HOOK_TOP_RATIO
+    top = hook_top(len(hook_lines), place, zone)
+    text_width = WIDTH - zone.left - zone.right
     draws = [
         f"drawtext=fontfile=fonts/font.ttf:textfile=hook_{n}.txt:expansion=none"
         f":fontsize={HOOK_FONT_SIZE}:fontcolor=white:borderw=6:bordercolor=black@0.85"
-        f":x=(w-text_w)/2:y={top + n * line_height:.0f}"
+        f":x={zone.left}+({text_width}-text_w)/2:y={top + n * line_height:.0f}"
         f":enable='lt(t,{hook_end_s:.3f})'"
         for n in range(len(hook_lines))
     ]
@@ -128,11 +161,13 @@ def render_video(
     hook: str,
     font: Path,
     output: Path,
+    zone: SafeZone,
+    hook_at: HookPlace = "low",
     music: Path | None = None,
     duck_db: float = 18.0,
     subtitles: str | None = None,
 ) -> None:
-    """Pure FFmpeg assembly; knows nothing about steps, configs or caching.
+    """Pure FFmpeg assembly; knows nothing about steps or caching.
 
     `subtitles` is the text of an ASS file (see pipeline/ass.py).
     """
@@ -157,7 +192,14 @@ def render_video(
         music_input = voice_input + 1
         args += ["-stream_loop", "-1", "-i", str(music.resolve())]
 
-    graph = _video_filters(len(frames), hook_lines, counts[0] / FPS, subtitles=bool(subtitles))
+    graph = _video_filters(
+        len(frames),
+        hook_lines,
+        counts[0] / FPS,
+        subtitles=bool(subtitles),
+        zone=zone,
+        place=hook_at,
+    )
     graph += _audio_filters(voice_input, music_input, duck_db)
     tmp = output.with_name(output.stem + ".tmp" + output.suffix)  # FFmpeg needs the .mp4 suffix
     args += [
@@ -199,6 +241,8 @@ def run(ctx: StepContext) -> StepResult:
     output = ctx.run_dir / OUTPUT
     words, chunks = captions_step.load(ctx.run_dir)
     style = ctx.series.captions
+    zone = ctx.series.safe_zone
+    place = hook_place(_subject_position(frames[0]))
     subtitles = build_ass(
         words,
         chunks,
@@ -208,8 +252,9 @@ def run(ctx: StepContext) -> StepResult:
             color="#FFFFFF",
             highlight=style.highlight_color,
             outline=CAPTION_OUTLINE,
-            margin_v=round(style.bottom_margin_ratio * HEIGHT),
-            margin_h=CAPTION_MARGIN_H,
+            margin_v=zone.bottom + TEXT_GAP,
+            margin_l=zone.left + TEXT_GAP,
+            margin_r=zone.right + TEXT_GAP,
             width=WIDTH,
             height=HEIGHT,
         ),
@@ -225,6 +270,8 @@ def run(ctx: StepContext) -> StepResult:
             "font": file_hash(font),
             "weights": weights,
             "hook": hook,
+            "hook_at": place,
+            "zone": zone.model_dump(),
             "subtitles": subtitles,  # holds every caption time, word and style value
             "duration_s": duration,
             "settings": [WIDTH, HEIGHT, FPS, CRF],
@@ -245,6 +292,8 @@ def run(ctx: StepContext) -> StepResult:
             hook=hook,
             font=font,
             output=output,
+            zone=zone,
+            hook_at=place,
             subtitles=subtitles,
         )
     except MediaError as e:
@@ -260,7 +309,46 @@ def run(ctx: StepContext) -> StepResult:
             "fps": FPS,
             "duration_s": round(sum(frame_counts(weights, duration)) / FPS, 3),
             "scenes": len(scenes),
+            "hook_at": place,
             "cost_usd": 0.0,
         },
     )
     return StepResult(outputs=(output,), cost_usd=0.0, cached=False)
+
+
+def _subject_position(frame: Path) -> str | None:
+    """Where the frame review saw the subject; None if the frame was not reviewed."""
+    review = (read_meta(frame) or {}).get("review")
+    return review.get("subject_position") if isinstance(review, dict) else None
+
+
+def control_frame(video: Path, output: Path, zone: SafeZone, at_s: Sequence[float]) -> None:
+    """Frames of the video at these times, side by side at half size, with what the
+    Shorts player covers shaded red: text inside red would be hidden on a phone."""
+    middle = HEIGHT - zone.top - zone.bottom
+    boxes = [
+        (0, 0, WIDTH, zone.top),
+        (0, HEIGHT - zone.bottom, WIDTH, zone.bottom),
+        (0, zone.top, zone.left, middle),
+        (WIDTH - zone.right, zone.top, zone.right, middle),
+    ]
+    shade = ",".join(
+        f"drawbox=x={x}:y={y}:w={w}:h={h}:color=red@0.3:t=fill"
+        for x, y, w, h in boxes
+        if w > 0 and h > 0
+    )
+    args: list[str] = []
+    for at in at_s:
+        args += ["-ss", f"{at:.3f}", "-i", str(video.resolve())]
+    half = f"scale={WIDTH // 2}:{HEIGHT // 2}"
+    graph = [f"[{i}:v]{shade + ',' if shade else ''}{half}[f{i}]" for i in range(len(at_s))]
+    if len(at_s) > 1:
+        graph.append("".join(f"[f{i}]" for i in range(len(at_s))) + f"hstack={len(at_s)}[out]")
+    else:
+        graph.append("[f0]null[out]")
+    args += [
+        "-filter_complex", ";".join(graph), "-map", "[out]",
+        "-frames:v", "1", "-update", "1", str(output.resolve()),
+    ]  # fmt: skip
+    output.parent.mkdir(parents=True, exist_ok=True)
+    run_ffmpeg(args, timeout_s=60)

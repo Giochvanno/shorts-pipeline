@@ -15,7 +15,8 @@ STYLE = CaptionStyle(
     highlight="#F4D35E",
     outline=6,
     margin_v=422,
-    margin_h=90,
+    margin_l=84,
+    margin_r=216,
 )
 
 
@@ -47,7 +48,7 @@ def test_header_matches_the_frame_and_series_style() -> None:
     assert "PlayResY: 1920" in ass
     assert "Style: Default,Montserrat ExtraBold,84,&H00FFFFFF&" in ass
     assert ass.rstrip().endswith("Text")  # no events without words
-    assert ",2,90,90,422,1" in ass  # bottom-centre, side margins, bottom margin
+    assert ",2,84,216,422,1" in ass  # bottom-centre, left and right margins, bottom margin
 
 
 def test_one_event_per_word_with_that_word_highlighted() -> None:

@@ -47,6 +47,7 @@ uv run python -m pipeline run --series fact-of-day --real llm    # real Claude v
 uv sync --extra stt                                              # once: faster-whisper (voice check)
 uv run python -m pipeline run --series fact-of-day --real tts --real stt   # real voice, checked
 uv run python -m pipeline recheck --video 6     # re-run the voice check on kept takes (free)
+uv run python -m pipeline layout --video 12     # re-render with today's layout (free) + safe_zone.png
 uv run python -m pipeline.watch --topic "why octopuses have three hearts"  # watch Claude write a script
 uv run python -m pipeline.watch --video 10      # what Claude got and gave for a past video (free)
 uv run python -m pipeline run --series fact-of-day --real images   # Nano Banana 2.1 frames on fal (~$0.04 each)
