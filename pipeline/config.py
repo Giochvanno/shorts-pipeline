@@ -72,6 +72,9 @@ class BudgetConfig(_Strict):
     max_cash_monthly_usd: float = Field(gt=0)
     max_subscription_credit_monthly_usd: float = Field(gt=0)
     subscription_credit_warn_at: float = Field(default=0.8, gt=0, lt=1)  # share of the limit
+    # Clips from a video model. None until the video experiment sets it: no clip is
+    # ordered without a limit written down.
+    max_video_cash_per_video_usd: float | None = Field(default=None, gt=0)
 
     @model_validator(mode="after")
     def _limits_nest(self) -> Self:
@@ -158,6 +161,51 @@ class SttChain(_Strict):
     fallback: ModelRef[SttProvider] | None
 
 
+class FalVideoModel(_Strict):
+    """How one fal image-to-video model is called and what it costs."""
+
+    label: str = Field(min_length=1, max_length=40)  # short name for reports
+    model: str = Field(min_length=3)  # the fal endpoint id
+    durations: list[int] = Field(min_length=1)  # clip lengths in seconds the model makes
+    # Exactly one price: per second of clip, or a fixed price per length.
+    usd_per_second: float | None = Field(default=None, gt=0, le=2)
+    usd_per_clip: dict[int, float] | None = None
+    duration_as: Literal["string", "integer"] = "string"  # "6" (Hailuo, Wan) or 6
+    image_field: str = Field(default="image_url", min_length=1)
+    params: dict[str, FalParam] = Field(default_factory=dict)  # resolution, audio off, ...
+    takes_seed: bool = True
+    licence: str = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def _one_price_for_every_length(self) -> Self:
+        if sorted(set(self.durations)) != self.durations or self.durations[0] < 1:
+            raise ValueError("durations must be positive, sorted and unique")
+        if (self.usd_per_second is None) == (self.usd_per_clip is None):
+            raise ValueError("give exactly one price: usd_per_second or usd_per_clip")
+        if self.usd_per_clip is not None and set(self.usd_per_clip) != set(self.durations):
+            raise ValueError("usd_per_clip needs a price for every duration, and only those")
+        return self
+
+    def price(self, duration_s: int) -> float:
+        if self.usd_per_clip is not None:
+            return self.usd_per_clip[duration_s]
+        assert self.usd_per_second is not None
+        return round(self.usd_per_second * duration_s, 6)
+
+
+class DepthModel(_Strict):
+    """The depth model behind the free 2.5D parallax (pipeline/parallax.py)."""
+
+    url: str = Field(pattern=r"^https://")
+    file: str = Field(min_length=1)  # where it is kept, relative to the repo root
+    licence: str = Field(min_length=1)
+
+
+class VideoModels(_Strict):
+    timeout_s: float = Field(gt=0, le=300)  # one HTTP call; a clip itself takes minutes
+    fal_models: dict[str, FalVideoModel] = Field(min_length=1)  # keyed by a short name
+
+
 class LlmModels(_Strict):
     timeout_s: float = Field(gt=0, le=900)
     api_fallback: bool
@@ -170,6 +218,8 @@ class ModelsConfig(_Strict):
     tts: TtsChain
     stt: SttChain
     images: ImageChain
+    video: VideoModels
+    depth: DepthModel
 
 
 Mode = Literal["fake", "real"]
@@ -324,6 +374,16 @@ class MusicConfig(_Strict):
     duck_below_voice_db: float = Field(ge=6, le=40)
 
 
+class AnimationConfig(_Strict):
+    """Which scenes a video model animates; the rest get a 2.5D parallax made here ($0).
+
+    all: every scene. key: the hook and the scenes the script marks is_key (at most 3).
+    hook_only: the hook alone.
+    """
+
+    mode: Literal["all", "key", "hook_only"] = "key"
+
+
 class SeriesConfig(_Strict):
     id: str
     title: str = Field(min_length=1)
@@ -333,6 +393,7 @@ class SeriesConfig(_Strict):
     visual_bible: VisualBible
     captions: CaptionsConfig
     safe_zone: SafeZone
+    animation: AnimationConfig = AnimationConfig()
     music: MusicConfig
     qa: QaConfig
 

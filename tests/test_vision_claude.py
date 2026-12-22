@@ -7,20 +7,27 @@ The output lines follow what Claude Code 2.1.325 printed for a stream-json run w
 import base64
 import json
 import subprocess
+from dataclasses import replace
 from typing import Any
 
 import pytest
 
 from pipeline.adapters.errors import PermanentAdapterError, TransientAdapterError
 from pipeline.adapters.images.fake import gradient_png
-from pipeline.adapters.vision import FrameCheckRequest, FrameVerdict, media_type_of
+from pipeline.adapters.vision import (
+    CLIP_REASONS,
+    ClipCheckRequest,
+    FrameCheckRequest,
+    FrameVerdict,
+    media_type_of,
+)
 from pipeline.adapters.vision.claude_cli import (
     MAX_IMAGE_BYTES,
     ClaudeCliReviewer,
     answer_schema,
     last_result,
 )
-from pipeline.adapters.vision.fake import FakeReviewer, clean_verdict
+from pipeline.adapters.vision.fake import FakeClipReviewer, FakeReviewer, clean_verdict
 
 PNG = gradient_png(72, 128, (46, 64, 87), (232, 216, 176))
 REQUEST = FrameCheckRequest(
@@ -260,3 +267,112 @@ def test_the_fake_accepts_and_records() -> None:
     assert isinstance(verdict, FrameVerdict) and verdict.accepted
     assert fake.calls == [REQUEST]
     assert clean_verdict(REQUEST).provider == "fake"
+
+
+# --- clips ------------------------------------------------------------------------------
+
+JPEG = b"\xff\xd8\xff\xe0" + b"jpeg-bytes"
+CLIP = ClipCheckRequest(
+    first_frame=PNG,
+    first_type="image/png",
+    frames=(JPEG + b"1", JPEG + b"2", JPEG + b"3"),
+    frames_type="image/jpeg",
+    scene="A bare-nosed wombat on a hillside. Light: warm low dusk sun",
+    motion="The wombat turns its head; the camera pushes in slowly",
+    style="Clean digital painting",
+)
+CLIP_ANSWER: dict[str, Any] = {
+    "subject_seen": "a wombat",
+    "right_subject": True,
+    "extra_seen": "",
+    "extra_object": False,
+    "text_seen": "",
+    "has_text": False,
+    "style_matches": True,
+    "unwanted_seen": "",
+    "unwanted": False,
+    "morphing_seen": "",
+    "morphing": False,
+    "motion_seen": "head turns, slow push-in",
+    "motion_done": True,
+}
+
+
+def test_a_clip_is_shown_as_its_still_then_its_frames_in_order() -> None:
+    line = json.loads(ClaudeCliReviewer.clip_message(CLIP))
+    content = line["message"]["content"]
+
+    images = [block for block in content if block["type"] == "image"]
+    assert [b["source"]["media_type"] for b in images] == ["image/png"] + ["image/jpeg"] * 3
+    assert base64.b64decode(images[0]["source"]["data"]) == PNG
+    assert [base64.b64decode(b["source"]["data"])[-1:] for b in images[1:]] == [b"1", b"2", b"3"]
+    text = content[-1]["text"]
+    assert CLIP.scene in text and CLIP.motion in text and CLIP.style in text
+    assert "morphing" in text
+
+
+def test_a_clip_review_asks_for_the_clip_schema() -> None:
+    run = FakeRun(stream(result(structured_output=CLIP_ANSWER, total_cost_usd=0.04)))
+
+    verdict = reviewer(run).review_clip(CLIP)
+
+    command = run.calls[0]["command"]
+    schema = json.loads(command[command.index("--json-schema") + 1])
+    assert set(schema["required"]) == set(CLIP_ANSWER)
+    assert schema["properties"]["morphing"] == {"type": "boolean"}
+    assert verdict.accepted
+    assert (verdict.provider, verdict.model, verdict.cost_usd) == ("claude_cli", "test-model", 0.04)
+
+
+def test_morphing_turns_a_clip_down_and_a_missed_motion_does_not() -> None:
+    answer = {
+        **CLIP_ANSWER,
+        "morphing": True,
+        "morphing_seen": "the front paws merge into one",
+        "motion_done": False,
+    }
+
+    verdict = reviewer(FakeRun(stream(result(structured_output=answer)))).review_clip(CLIP)
+
+    assert verdict.reasons() == ["morphing"]
+    assert verdict.problems() == ["morphing: the front paws merge into one"]
+    assert verdict.motion_done is False  # reported, never a reason on its own
+
+
+def test_every_clip_reason_has_its_code() -> None:
+    answer = {
+        **CLIP_ANSWER,
+        "right_subject": False,
+        "extra_object": True,
+        "has_text": True,
+        "unwanted": True,
+        "style_matches": False,
+        "morphing": True,
+    }
+
+    verdict = reviewer(FakeRun(stream(result(structured_output=answer)))).review_clip(CLIP)
+
+    assert verdict.reasons() == list(CLIP_REASONS)
+
+
+def test_a_clip_without_frames_is_not_reviewed() -> None:
+    run = FakeRun(stream(result(structured_output=CLIP_ANSWER)))
+
+    with pytest.raises(ValueError, match="no clip frames"):
+        reviewer(run).review_clip(replace(CLIP, frames=()))
+
+    assert run.calls == []
+
+
+def test_a_clip_answer_off_the_schema_is_a_hiccup() -> None:
+    answer = {k: v for k, v in CLIP_ANSWER.items() if k != "morphing"}
+
+    with pytest.raises(TransientAdapterError, match="off the schema"):
+        reviewer(FakeRun(stream(result(structured_output=answer)))).review_clip(CLIP)
+
+
+def test_the_fake_clip_reviewer_accepts_by_default() -> None:
+    fake = FakeClipReviewer()
+
+    assert fake.review_clip(CLIP).accepted
+    assert fake.calls == [CLIP]

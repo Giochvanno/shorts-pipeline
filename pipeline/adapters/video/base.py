@@ -37,6 +37,7 @@ class ClipJob:
     model: str
     duration_s: int
     cost_usd: float  # what the provider charges for this clip
+    handle: str = ""  # what else the adapter needs to find the job again (fal: its URLs)
 
 
 @dataclass(frozen=True, slots=True)

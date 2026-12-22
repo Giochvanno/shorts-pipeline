@@ -10,6 +10,7 @@ import math
 import re
 from pathlib import Path
 from string import Template
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
@@ -25,6 +26,12 @@ OUTPUT = "script.json"
 # The real duration is measured after the voice step.
 WORDS_PER_SECOND = 2.5
 
+# Scenes after the hook the script may mark is_key: where motion tells the most. In the
+# "key" animation mode only these and the hook go to a video model.
+MAX_KEY_SCENES = 3
+
+AnimationMode = Literal["all", "key", "hook_only"]
+
 
 class Scene(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -33,6 +40,8 @@ class Scene(BaseModel):
     # The light of this scene (dusk, moonlight, a lamp): the script knows the moment, the
     # bible only has a default. None in scripts written before scenes had it.
     lighting: str | None = Field(default=None, min_length=1, max_length=120)
+    # Motion matters most here: animated in the "key" mode. False in older scripts.
+    is_key: bool = False
 
 
 class Script(BaseModel):
@@ -52,6 +61,19 @@ class Script(BaseModel):
     @property
     def estimated_duration_s(self) -> float:
         return self.word_count / WORDS_PER_SECOND
+
+    @property
+    def key_scenes(self) -> list[int]:
+        """0-based indexes of the scenes after the hook marked is_key."""
+        return [i for i, scene in enumerate(self.scenes) if i > 0 and scene.is_key]
+
+    def animated(self, mode: AnimationMode) -> list[int]:
+        """0-based indexes of the scenes a video model animates in this mode."""
+        if mode == "all":
+            return list(range(len(self.scenes)))
+        if mode == "hook_only":
+            return [0]
+        return [0, *self.key_scenes[:MAX_KEY_SCENES]]
 
 
 def hook_word_limit(series: SeriesConfig) -> int:
@@ -80,6 +102,7 @@ def build_prompts(series: SeriesConfig, topic: str, structure: str) -> tuple[str
         "min_scenes": f"{fmt.scenes.min:g}",
         "max_scenes": f"{fmt.scenes.max:g}",
         "hook_words": str(hook_word_limit(series)),
+        "max_key": str(MAX_KEY_SCENES),
         "structure": structure,
         "banned_topics": ", ".join(series.script.banned_topics),
         "forbidden": ", ".join(series.visual_bible.forbidden),
@@ -126,6 +149,11 @@ def check_script(script: Script, series: SeriesConfig, structure: str) -> list[s
     hook_words = len(script.scenes[0].narration.split())
     if hook_words > hook_word_limit(series):
         problems.append(f"hook has {hook_words} words, limit is {hook_word_limit(series)}")
+    if len(script.key_scenes) > MAX_KEY_SCENES:
+        problems.append(
+            f"{len(script.key_scenes)} scenes marked is_key, at most {MAX_KEY_SCENES}"
+            " (the hook is animated anyway)"
+        )
     for number, scene in enumerate(script.scenes, start=1):
         problems += [f"scene {number} visual: {p}" for p in visual_problems(scene.visual, series)]
         if scene.lighting is not None:  # goes into the image prompt word for word as well
