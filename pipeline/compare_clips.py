@@ -105,7 +105,9 @@ MOTION_PROMPT = """\
 Write the motion for each scene below: one sentence, under 30 words, with
 - one gentle, physically plausible action of the main subject or of the scene (water flows,
   leaves sway, the animal turns its head, steam rises), and
-- one slow camera move (push-in, pull-back, pan, tilt) or a still camera.
+- one slow camera move (push-in, pan, tilt) or a still camera. The camera stays inside
+  what the frame shows: it never pulls back or turns to reveal what is outside it, since
+  the video model would have to invent that.
 Describe only what is there and what moves. Never mention letters, signs or anything absent.
 
 Scenes:
@@ -850,8 +852,12 @@ def compare(
     with StateStore(runs_dir / DB_NAME) as store:
         submit(paid, out, clients, lengths, Ledger(store, channel.budget), report)
     parallax_items = [Item(PARALLAX, scene) for scene in scenes]
-    made = make_parallax(parallax_items, out, depth(), parallax_s)
-    report.write(f"parallax: {made} new clip(s), free\nwaiting for the clips...\n")
+    try:  # free and local: a failure here must not keep the paid clips from coming in
+        made = make_parallax(parallax_items, out, depth(), parallax_s)
+        report.write(f"parallax: {made} new clip(s), free\n")
+    except Exception as e:  # a download, the model, OpenCV: any of them, only free work lost
+        report.write(f"parallax skipped this run: {type(e).__name__}: {e}\n")
+    report.write("waiting for the clips...\n")
     left = wait(items, out, clients, report, wait_s=wait_s, sleep=sleep)
     style = load_series(channel_series(runs_dir, video_ids[0])).visual_bible.style_prefix.strip()
     review(items, out, reviewer, style, report)

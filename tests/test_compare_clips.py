@@ -9,7 +9,7 @@ import io
 import json
 import sqlite3
 from collections import Counter
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import replace
 from pathlib import Path
 
@@ -24,7 +24,7 @@ from pipeline.adapters.vision import ClipCheckRequest, ClipVerdict
 from pipeline.adapters.vision.fake import FakeClipReviewer, clean_clip
 from pipeline.cli import main as pipeline_main
 from pipeline.config import ChannelConfig, FalVideoModel, VideoModels, load_channel
-from pipeline.parallax import GradientDepth
+from pipeline.parallax import DepthEstimator, GradientDepth
 
 PROFILES = {
     "seeded": FalVideoModel(
@@ -107,6 +107,7 @@ class Lab:
         max_usd: float = 8.0,
         wait_s: float = 600,
         channel: ChannelConfig | None = None,
+        depth: Callable[[], DepthEstimator] = GradientDepth,
     ) -> tuple[int, str]:
         out = io.StringIO()
         code = compare_clips.compare(
@@ -120,7 +121,7 @@ class Lab:
             client_factory=self.factory,
             llm=self.llm,
             reviewer=self.reviewer,
-            depth=GradientDepth,
+            depth=depth,
             wait_s=wait_s,
             sleep=self.sleeps.append,
             parallax_s=1.0,
@@ -344,3 +345,25 @@ def test_paying_needs_the_fal_key(
     code = compare_clips.main(["--videos", "1", "--pay", "--runs-dir", str(runs)], report=out)
 
     assert code == 2 and "FAL_KEY is not set" in out.getvalue()
+
+
+@pytest.mark.usefixtures("ffmpeg")
+def test_a_broken_parallax_never_keeps_the_paid_clips_away(runs: Path) -> None:
+    def no_model() -> DepthEstimator:
+        raise OSError("HTTP Error 404: Not Found")
+
+    lab = Lab()
+
+    code, text = lab.run(runs, depth=no_model)
+
+    assert code == 0
+    assert "parallax skipped this run: OSError: HTTP Error 404" in text
+    assert len(list((_out(runs) / "clips" / "seeded").glob("*.mp4"))) == _scenes(runs) + 1
+    assert len(lab.reviewer.calls) == 2 * (_scenes(runs) + 1)
+
+
+def test_the_camera_is_asked_to_stay_inside_the_frame() -> None:
+    request = compare_clips.motion_request(1, ["a"], ["b"])
+
+    assert "pull-back" not in request.prompt
+    assert "never pulls back or turns to reveal what is outside it" in request.prompt
