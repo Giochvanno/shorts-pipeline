@@ -37,6 +37,7 @@ from pipeline.adapters.llm import LlmClient, LlmRequest, LlmResponse
 from pipeline.adapters.registry import Adapters
 from pipeline.adapters.stt import Transcriber, Transcript
 from pipeline.adapters.tts import TtsClient, TtsRequest, TtsResult
+from pipeline.adapters.video import ClipJob, ClipRequest, ClipResult, VideoClient
 from pipeline.adapters.vision import FrameCheckRequest, FrameReviewer, FrameVerdict
 from pipeline.config import BudgetConfig
 from pipeline.state import CostRecord, StateStore
@@ -277,6 +278,41 @@ class MeteredImages:
             cost_usd=result.cost_usd,
         )
         return result
+
+
+class MeteredVideo:
+    """A clip is paid when its job starts, so it is recorded at submit, once. Polling,
+    however often and from however many runs, records nothing."""
+
+    def __init__(self, inner: VideoClient, ledger: Ledger) -> None:
+        self.inner, self._ledger = inner, ledger
+
+    @property
+    def provider(self) -> str:
+        return self.inner.provider
+
+    @property
+    def model(self) -> str:
+        return self.inner.model
+
+    @property
+    def durations(self) -> tuple[int, ...]:
+        return self.inner.durations
+
+    def submit(self, request: ClipRequest) -> ClipJob:
+        self._ledger.check(self.inner.provider, "seconds")
+        job = self.inner.submit(request)
+        self._ledger.record(
+            provider=job.provider,
+            model=job.model,
+            unit="seconds",
+            units=job.duration_s,
+            cost_usd=job.cost_usd,
+        )
+        return job
+
+    def poll(self, job: ClipJob) -> ClipResult | None:
+        return self.inner.poll(job)
 
 
 class MeteredTranscriber:
