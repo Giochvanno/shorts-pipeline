@@ -133,6 +133,7 @@ models:
         params: { resolution: "720p", generate_audio: false, enable_prompt_expansion: false }
         licence: "Wan 2.6 Flash via fal.ai: commercial use per the fal model page (checked 2026-12-22)"
   depth:                     # the free 2.5D parallax for scenes a video model does not animate
-    url: https://huggingface.co/onnx-community/depth-anything-v2-small/resolve/main/onnx/model.onnx
-    file: .models/depth-anything-v2-small.onnx   # downloaded once, ~100 MB, ignored by git
+    # 8-bit weights: made for the CPU, 27 MB (the full-precision file is ~100 MB)
+    url: https://huggingface.co/onnx-community/depth-anything-v2-small/resolve/main/onnx/model_quantized.onnx
+    file: .models/depth-anything-v2-small-q8.onnx   # downloaded once, ignored by git
     licence: "Depth Anything V2 Small: Apache-2.0 (only Small: Base and Large are non-commercial)"
