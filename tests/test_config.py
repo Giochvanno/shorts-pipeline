@@ -114,6 +114,7 @@ def _set(section: str, key: str, value: Any) -> Mutator:
             _set("captions", "highlight_color", "#123456"), "palette", id="caption-off-palette"
         ),
         pytest.param(_set("safe_zone", "right", 500), "right", id="zone-out-of-range"),
+        pytest.param(_set("animation", "mode", "most"), "mode", id="unknown-animation-mode"),
         pytest.param(_set("safe_zone", "left", 300), "600 px for text", id="zone-no-room"),
         pytest.param(
             lambda d: d["captions"].update({"bottom_margin_ratio": 0.22}),
@@ -233,3 +234,11 @@ def test_duplicate_topics_are_rejected(config_dir: Path) -> None:
 
     with pytest.raises(ConfigError, match="unique"):
         load_topics(SERIES, config_dir)
+
+
+def test_animation_defaults_to_the_hook_and_key_scenes() -> None:
+    assert load_series("fact-of-day").animation.mode == "key"
+
+
+def test_no_clip_budget_until_the_experiment_sets_one() -> None:
+    assert load_channel().budget.max_video_cash_per_video_usd is None

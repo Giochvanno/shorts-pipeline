@@ -64,6 +64,11 @@ safe_zone:
   left: 60
   right: 192    # like, dislike, comment, share, remix
 
+# Which scenes a video model animates (paid); the others get a 2.5D parallax ($0).
+# all | key (the hook + up to 3 scenes the script marks is_key) | hook_only
+animation:
+  mode: key
+
 music:
   moods: [curious, light]
   duck_below_voice_db: 18    # music sits this many dB under the voice

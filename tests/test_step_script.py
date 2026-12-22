@@ -200,3 +200,69 @@ def test_prompt_asks_for_drawable_subjects_described_by_their_look(
     assert "say what it looks like" in system
     assert "no memory of the others" in system
     assert "Describe only what is in the image" in system
+
+
+# --- which scenes move ------------------------------------------------------------------
+
+
+def _keys(ctx: StepContext, *marked: int) -> dict[str, object]:
+    data = _fake_script_dict(ctx)
+    scenes = data["scenes"]
+    assert isinstance(scenes, list)
+    for i, scene in enumerate(scenes):
+        scene["is_key"] = i in marked
+    return data
+
+
+def test_the_script_marks_where_motion_matters(ctx: StepContext) -> None:
+    script.run(ctx)
+
+    assert script.load(ctx.run_dir).key_scenes == [3, 4]
+
+
+def test_more_than_three_key_scenes_is_retried(ctx: StepContext) -> None:
+    data = _keys(ctx, 1, 2, 3, 4)
+
+    with pytest.raises(StepError, match="4 scenes marked is_key, at most 3") as exc:
+        script.run(replace(ctx, llm_heavy=_llm_answering(json.dumps(data))))
+
+    assert exc.value.retryable
+
+
+def test_a_hook_marked_key_does_not_count(ctx: StepContext) -> None:
+    """The hook is animated in every mode: marking it takes no place from the others."""
+    script.run(replace(ctx, llm_heavy=_llm_answering(json.dumps(_keys(ctx, 0, 1, 2, 3)))))
+
+    assert script.load(ctx.run_dir).key_scenes == [1, 2, 3]
+
+
+@pytest.mark.parametrize(
+    ("mode", "animated"),
+    [("all", [0, 1, 2, 3, 4, 5]), ("key", [0, 3, 4]), ("hook_only", [0])],
+)
+def test_each_mode_animates_its_scenes(
+    ctx: StepContext, mode: script.AnimationMode, animated: list[int]
+) -> None:
+    script.run(ctx)
+
+    assert script.load(ctx.run_dir).animated(mode) == animated
+
+
+def test_scripts_from_before_key_scenes_animate_only_the_hook(ctx: StepContext) -> None:
+    data = _fake_script_dict(ctx)
+    scenes = data["scenes"]
+    assert isinstance(scenes, list)
+    for scene in scenes:
+        del scene["is_key"]
+    (ctx.run_dir / script.OUTPUT).parent.mkdir(parents=True, exist_ok=True)
+    (ctx.run_dir / script.OUTPUT).write_text(json.dumps(data), encoding="utf-8")
+
+    assert script.load(ctx.run_dir).animated("key") == [0]
+
+
+def test_prompt_asks_for_key_scenes(ctx: StepContext, fake_llm: FakeLlm) -> None:
+    script.run(ctx)
+    system = fake_llm.calls[0].system
+
+    assert '"is_key"' in system
+    assert f"at most {script.MAX_KEY_SCENES} scenes" in system

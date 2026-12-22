@@ -72,6 +72,9 @@ class BudgetConfig(_Strict):
     max_cash_monthly_usd: float = Field(gt=0)
     max_subscription_credit_monthly_usd: float = Field(gt=0)
     subscription_credit_warn_at: float = Field(default=0.8, gt=0, lt=1)  # share of the limit
+    # Clips from a video model. None until the video experiment sets it: no clip is
+    # ordered without a limit written down.
+    max_video_cash_per_video_usd: float | None = Field(default=None, gt=0)
 
     @model_validator(mode="after")
     def _limits_nest(self) -> Self:
@@ -324,6 +327,16 @@ class MusicConfig(_Strict):
     duck_below_voice_db: float = Field(ge=6, le=40)
 
 
+class AnimationConfig(_Strict):
+    """Which scenes a video model animates; the rest get a 2.5D parallax made here ($0).
+
+    all: every scene. key: the hook and the scenes the script marks is_key (at most 3).
+    hook_only: the hook alone.
+    """
+
+    mode: Literal["all", "key", "hook_only"] = "key"
+
+
 class SeriesConfig(_Strict):
     id: str
     title: str = Field(min_length=1)
@@ -333,6 +346,7 @@ class SeriesConfig(_Strict):
     visual_bible: VisualBible
     captions: CaptionsConfig
     safe_zone: SafeZone
+    animation: AnimationConfig = AnimationConfig()
     music: MusicConfig
     qa: QaConfig
 

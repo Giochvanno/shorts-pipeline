@@ -49,7 +49,13 @@ def fake_script(request: LlmRequest) -> str:
         {
             "structure": structure,
             "scenes": [
-                {"narration": n, "visual": v, "lighting": "soft morning light"} for n, v in scenes
+                {
+                    "narration": n,
+                    "visual": v,
+                    "lighting": "soft morning light",
+                    "is_key": i in (3, 4),  # the street and the rain: things that move
+                }
+                for i, (n, v) in enumerate(scenes)
             ],
             "sources": ["Fake Encyclopedia, entry 42"],
         }
