@@ -99,12 +99,14 @@ pipeline/            core library
   env.py             reads secrets from .env (no dependency)
   watch.py           a window onto the script step: Claude's input, live answer, checks, FLUX prompts
   compare_images.py  one video's scenes drawn by every model in fal_models: grid, report, ledger
-  adapters/          ports + fakes (llm, tts, images, vision, notify) + chaos wrappers
+  adapters/          ports + fakes (llm, tts, images, vision, video, notify) + chaos wrappers
                      http.py: stdlib HTTP behind a swappable transport (fake in tests)
                      llm/claude_cli.py: Claude via `claude -p` on the subscription
                      tts/elevenlabs.py: voice + per-character timings, cost from credits
                      images/fal.py: frames on fal (720x1280); size, price and params per model
                      vision/claude_cli.py: frame review (subject, text, blood-like marks) via claude -p
+                     video/: frame -> clip in two halves, submit (paid, saved) and poll,
+                     so a crash while a clip renders never pays for it twice
 docs/decisions/      one file per decision (ADR): image-model.md, three rounds of comparison, numbers
 docs/backlog.md      decided for later: a cheaper reviewer model, scenes drawn in parallel
 tests/               unit, architecture, chaos and render tests

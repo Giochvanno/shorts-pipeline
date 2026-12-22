@@ -17,6 +17,7 @@ from pipeline.adapters.errors import TransientAdapterError
 from pipeline.adapters.images import ImageClient, ImageRequest, ImageResult
 from pipeline.adapters.llm import LlmClient, LlmRequest, LlmResponse
 from pipeline.adapters.tts import TtsClient, TtsRequest, TtsResult
+from pipeline.adapters.video import ClipJob, ClipRequest, ClipResult, VideoClient
 from pipeline.adapters.vision import FrameCheckRequest, FrameReviewer, FrameVerdict
 
 Sleep = Callable[[float], None]
@@ -187,3 +188,57 @@ class ChaosReviewer(_Chaos):
         if self.roll("vision") == "garbage":
             raise TransientAdapterError("chaos: review answered off the schema")
         return self.inner.review(request)
+
+
+class ChaosVideo(_Chaos):
+    """Video jobs fail in their own ways, and each is simulated:
+
+    - submit fails before the provider took the job: nothing paid, try again;
+    - submit "garbage": the job started (paid) but its id never came back. The clip is
+      lost; `orphans` counts them, since no caller can avoid paying for them;
+    - poll fails: a hiccup on the way, the job itself is fine;
+    - poll "garbage": a truncated download. Whoever saves a clip must check it.
+    """
+
+    def __init__(self, inner: VideoClient, config: ChaosConfig, sleep: Sleep) -> None:
+        super().__init__(config, salt=5, sleep=sleep)
+        self.inner = inner
+        self.orphans = 0
+
+    @property
+    def provider(self) -> str:
+        return self.inner.provider
+
+    @property
+    def model(self) -> str:
+        return self.inner.model
+
+    @property
+    def durations(self) -> tuple[int, ...]:
+        return self.inner.durations
+
+    def submit(self, request: ClipRequest) -> ClipJob:
+        outcome = self.roll("video submit")
+        job = self.inner.submit(request)
+        if outcome == "garbage":
+            self.orphans += 1
+            raise TransientAdapterError("chaos: the job started but its id was lost")
+        return job
+
+    def poll(self, job: ClipJob) -> ClipResult | None:
+        outcome = self.roll("video poll")
+        result = self.inner.poll(job)
+        if result is not None and outcome == "garbage":
+            return ClipResult(
+                video=result.video[: min(512, len(result.video) // 2)],
+                format=result.format,
+                width=result.width,
+                height=result.height,
+                duration_s=result.duration_s,
+                seed=result.seed,
+                provider=result.provider,
+                model=result.model,
+                cost_usd=result.cost_usd,
+                licence=result.licence,
+            )
+        return result
