@@ -54,6 +54,8 @@ uv run python -m pipeline run --series fact-of-day --real images   # Nano Banana
 uv run python -m pipeline run --series fact-of-day --real images --real vision  # + Claude reviews each frame
 uv run python -m pipeline.compare_images --video 10 --style "..."  # plan and price of a model comparison (free)
 uv run python -m pipeline.compare_images --video 10 --style "..." --pay  # draw it: grid + report, max $1
+uv run python -m pipeline.compare_clips --videos 10 12        # video models: plan, price, motion (free)
+uv run python -m pipeline.compare_clips --videos 10 12 --pay  # clips + parallax + Claude review, max $8
 uv run pytest -m live                                            # live checks (real services)
 uv run pytest tests/live/test_claude_vision_live.py -m live -s     # does Claude see a frame? (subscription)
 uv run python -m pipeline check-config   # validate config/*.yaml after editing
@@ -99,6 +101,9 @@ pipeline/            core library
   env.py             reads secrets from .env (no dependency)
   watch.py           a window onto the script step: Claude's input, live answer, checks, FLUX prompts
   compare_images.py  one video's scenes drawn by every model in fal_models: grid, report, ledger
+  compare_clips.py   scenes of finished videos animated by every video model and by the
+                     parallax: side-by-side films, Claude's review, defects, price per video
+  parallax.py        free 2.5D motion from a still: depth (Depth Anything V2 Small) + pixel maps
   adapters/          ports + fakes (llm, tts, images, vision, video, notify) + chaos wrappers
                      http.py: stdlib HTTP behind a swappable transport (fake in tests)
                      llm/claude_cli.py: Claude via `claude -p` on the subscription
@@ -106,9 +111,11 @@ pipeline/            core library
                      images/fal.py: frames on fal (720x1280); size, price and params per model
                      vision/claude_cli.py: frame review (subject, text, blood-like marks) via claude -p
                      video/: frame -> clip in two halves, submit (paid, saved) and poll,
-                     so a crash while a clip renders never pays for it twice
+                     so a crash while a clip renders never pays for it twice; fal.py on
+                     fal's queue (Hailuo 2.3 Fast, Wan 2.6 Flash)
+                     vision/claude_cli.py also reviews clips: the still + 3 frames, morphing
 docs/decisions/      one file per decision (ADR): image-model.md, three rounds of comparison, numbers
-docs/backlog.md      decided for later: a cheaper reviewer model, scenes drawn in parallel
+docs/backlog.md      decided for later: a cheaper reviewer, parallel scenes, Kling 4.5
 tests/               unit, architecture, chaos and render tests
 .github/workflows/   CI: lint + types on Linux, tests on Linux and Windows
 ```

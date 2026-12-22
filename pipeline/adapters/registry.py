@@ -31,10 +31,11 @@ from pipeline.adapters.stt.whisper import WhisperTranscriber
 from pipeline.adapters.tts import TtsClient
 from pipeline.adapters.tts.elevenlabs import API_KEY_ENV, ElevenLabsTts
 from pipeline.adapters.tts.fake import FakeTts
+from pipeline.adapters.video.fal import FalVideo
 from pipeline.adapters.vision import FrameReviewer
 from pipeline.adapters.vision.claude_cli import ClaudeCliReviewer
 from pipeline.adapters.vision.fake import FakeReviewer
-from pipeline.config import ImageChain, LlmChain, ModeConfig, ModelsConfig, TtsChain
+from pipeline.config import ImageChain, LlmChain, ModeConfig, ModelsConfig, TtsChain, VideoModels
 
 ALL_FAKE = ModeConfig(llm="fake", tts="fake", images="fake", stt="fake", vision="fake")
 
@@ -82,6 +83,18 @@ def fal_images(
         params=profile.params,
         takes_seed=profile.takes_seed,
         timeout_s=chain.timeout_s,
+        transport=transport,
+    )
+
+
+def fal_video(
+    models: VideoModels, name: str, *, transport: Transport = urllib_transport
+) -> FalVideo:
+    """A fal video client for a profile in `models.video.fal_models`, by its short name."""
+    return FalVideo(
+        models.fal_models[name],
+        api_key=os.environ.get(FAL_KEY_ENV),
+        timeout_s=models.timeout_s,
         transport=transport,
     )
 

@@ -97,3 +97,92 @@ def media_type_of(image: bytes) -> ImageType:
     if image[:4] == b"RIFF" and image[8:12] == b"WEBP":
         return "image/webp"
     raise ValueError("not a PNG, JPEG or WebP image")
+
+
+# --- clips ------------------------------------------------------------------------------
+
+ClipReason = Literal["wrong_subject", "extra_object", "text", "unwanted", "off_style", "morphing"]
+CLIP_REASONS: tuple[ClipReason, ...] = (
+    "wrong_subject", "extra_object", "text", "unwanted", "off_style", "morphing"
+)  # fmt: skip
+_CLIP_LABELS: dict[ClipReason, str] = {
+    "wrong_subject": "wrong subject",
+    "extra_object": "extra object",
+    "text": "text in the frame",
+    "unwanted": "unwanted content",
+    "off_style": "off-style",
+    "morphing": "morphing",
+}
+
+
+@dataclass(frozen=True, slots=True)
+class ClipCheckRequest:
+    """A clip, seen as its first frame (the still it was made from) and a few of its own
+    frames in order. The same rules as for a frame, plus morphing."""
+
+    first_frame: bytes
+    first_type: ImageType
+    frames: tuple[bytes, ...]  # from the clip, in order: start, middle, end
+    frames_type: ImageType
+    scene: str  # what the scene shows, with its light
+    motion: str  # what was asked to move, and the camera
+    style: str
+
+
+@dataclass(frozen=True, slots=True)
+class ClipVerdict:
+    subject_seen: str
+    right_subject: bool
+    extra_seen: str
+    extra_object: bool
+    text_seen: str
+    has_text: bool
+    style_matches: bool  # keeps the look of the first frame
+    unwanted_seen: str
+    unwanted: bool
+    morphing_seen: str  # melting, warping, limbs or faces that change, things that float
+    morphing: bool
+    motion_seen: str
+    motion_done: bool  # informational: the asked motion is visible
+    provider: str
+    model: str
+    cost_usd: float
+
+    def findings(self) -> list[tuple[ClipReason, str]]:
+        found: list[tuple[ClipReason, str]] = []
+        if not self.right_subject:
+            found.append(("wrong_subject", self.subject_seen or "unclear"))
+        if self.extra_object:
+            found.append(("extra_object", self.extra_seen or "unnamed"))
+        if self.has_text:
+            found.append(("text", self.text_seen or "unreadable marks"))
+        if self.unwanted:
+            found.append(("unwanted", self.unwanted_seen or "unnamed"))
+        if not self.style_matches:
+            found.append(("off_style", ""))
+        if self.morphing:
+            found.append(("morphing", self.morphing_seen or "unnamed"))
+        return found
+
+    def reasons(self) -> list[ClipReason]:
+        return [reason for reason, _ in self.findings()]
+
+    def problems(self) -> list[str]:
+        return [
+            f"{_CLIP_LABELS[reason]}: {seen}" if seen else _CLIP_LABELS[reason]
+            for reason, seen in self.findings()
+        ]
+
+    @property
+    def accepted(self) -> bool:
+        return not self.findings()
+
+
+class ClipReviewer(Protocol):
+    @property
+    def provider(self) -> str: ...
+
+    @property
+    def model(self) -> str: ...
+
+    def review_clip(self, request: ClipCheckRequest) -> ClipVerdict: ...

@@ -33,10 +33,13 @@ from pipeline.adapters.tts.elevenlabs import ElevenLabsTts
 from pipeline.adapters.tts.fake import FakeTts
 from pipeline.adapters.video import ClipFailed, ClipJob, ClipRequest, VideoClient
 from pipeline.adapters.video.fake import FakeVideo
+from pipeline.adapters.video.fal import FalVideo
 from pipeline.adapters.vision import FrameCheckRequest, FrameReviewer, media_type_of
 from pipeline.adapters.vision.claude_cli import ClaudeCliReviewer
 from pipeline.adapters.vision.fake import FakeReviewer
+from pipeline.config import load_channel
 from pipeline.media import probe
+from pipeline.testing import FakeFalQueue
 
 
 def ClaudeCliOnFakeProcess() -> LlmClient:
@@ -300,7 +303,17 @@ def ChaosVideoAtRest() -> VideoClient:
     return ChaosVideo(FakeVideo(), ChaosConfig(fail_rate=0, garbage_rate=0), lambda _s: None)
 
 
-VIDEO_IMPLEMENTATIONS: list[Callable[[], VideoClient]] = [FakeVideo, ChaosVideoAtRest]
+def FalVideoOnFakeQueue() -> VideoClient:
+    """The real adapter with fal's queue replaced: CI has no key and pays nothing."""
+    profile = load_channel().models.video.fal_models["wan-2.6-flash"]
+    return FalVideo(profile, api_key="test-key", transport=FakeFalQueue(polls_to_finish=1))
+
+
+VIDEO_IMPLEMENTATIONS: list[Callable[[], VideoClient]] = [
+    FakeVideo,
+    ChaosVideoAtRest,
+    FalVideoOnFakeQueue,
+]
 
 
 @pytest.fixture(params=VIDEO_IMPLEMENTATIONS, ids=lambda f: f.__name__)

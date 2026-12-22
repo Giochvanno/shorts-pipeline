@@ -161,6 +161,51 @@ class SttChain(_Strict):
     fallback: ModelRef[SttProvider] | None
 
 
+class FalVideoModel(_Strict):
+    """How one fal image-to-video model is called and what it costs."""
+
+    label: str = Field(min_length=1, max_length=40)  # short name for reports
+    model: str = Field(min_length=3)  # the fal endpoint id
+    durations: list[int] = Field(min_length=1)  # clip lengths in seconds the model makes
+    # Exactly one price: per second of clip, or a fixed price per length.
+    usd_per_second: float | None = Field(default=None, gt=0, le=2)
+    usd_per_clip: dict[int, float] | None = None
+    duration_as: Literal["string", "integer"] = "string"  # "6" (Hailuo, Wan) or 6
+    image_field: str = Field(default="image_url", min_length=1)
+    params: dict[str, FalParam] = Field(default_factory=dict)  # resolution, audio off, ...
+    takes_seed: bool = True
+    licence: str = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def _one_price_for_every_length(self) -> Self:
+        if sorted(set(self.durations)) != self.durations or self.durations[0] < 1:
+            raise ValueError("durations must be positive, sorted and unique")
+        if (self.usd_per_second is None) == (self.usd_per_clip is None):
+            raise ValueError("give exactly one price: usd_per_second or usd_per_clip")
+        if self.usd_per_clip is not None and set(self.usd_per_clip) != set(self.durations):
+            raise ValueError("usd_per_clip needs a price for every duration, and only those")
+        return self
+
+    def price(self, duration_s: int) -> float:
+        if self.usd_per_clip is not None:
+            return self.usd_per_clip[duration_s]
+        assert self.usd_per_second is not None
+        return round(self.usd_per_second * duration_s, 6)
+
+
+class DepthModel(_Strict):
+    """The depth model behind the free 2.5D parallax (pipeline/parallax.py)."""
+
+    url: str = Field(pattern=r"^https://")
+    file: str = Field(min_length=1)  # where it is kept, relative to the repo root
+    licence: str = Field(min_length=1)
+
+
+class VideoModels(_Strict):
+    timeout_s: float = Field(gt=0, le=300)  # one HTTP call; a clip itself takes minutes
+    fal_models: dict[str, FalVideoModel] = Field(min_length=1)  # keyed by a short name
+
+
 class LlmModels(_Strict):
     timeout_s: float = Field(gt=0, le=900)
     api_fallback: bool
@@ -173,6 +218,8 @@ class ModelsConfig(_Strict):
     tts: TtsChain
     stt: SttChain
     images: ImageChain
+    video: VideoModels
+    depth: DepthModel
 
 
 Mode = Literal["fake", "real"]

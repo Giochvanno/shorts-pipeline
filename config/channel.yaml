@@ -111,3 +111,28 @@ models:
         takes_seed: false            # no seed on fal: every call is a new draw
         params: { enable_safety_checker: true, watermark: false }
         licence: "Seedream 5.5 via fal.ai: commercial use per the fal model page (checked 2026-11-16)"
+  video:
+    timeout_s: 60            # one HTTP call; a clip itself renders for minutes in fal's queue
+    # Candidates for the video-model experiment (pipeline.compare_clips), chosen 2026-12-22
+    # from fal model pages: commercial use, price, lengths, seed. Kling 4.5 Preview is in
+    # docs/backlog.md: 5-6x the price and no seed.
+    fal_models:
+      hailuo-2.3-fast:
+        label: Hailuo 2.3 Fast
+        model: fal-ai/minimax/hailuo-2.3-fast/standard/image-to-video
+        durations: [6, 10]
+        usd_per_clip: { 6: 0.19, 10: 0.32 }
+        params: { prompt_optimizer: false }      # our motion prompt, not a rewrite
+        takes_seed: false
+        licence: "MiniMax Hailuo 2.3 Fast via fal.ai: commercial use per the fal model page (checked 2026-12-22)"
+      wan-2.6-flash:
+        label: Wan 2.6 Flash
+        model: wan/v2.6/image-to-video/flash
+        durations: [5, 10, 15]
+        usd_per_second: 0.05                     # 720p; 1080p is $0.075
+        params: { resolution: "720p", generate_audio: false, enable_prompt_expansion: false }
+        licence: "Wan 2.6 Flash via fal.ai: commercial use per the fal model page (checked 2026-12-22)"
+  depth:                     # the free 2.5D parallax for scenes a video model does not animate
+    url: https://huggingface.co/onnx-community/depth-anything-v2-small/resolve/main/onnx/model.onnx
+    file: .models/depth-anything-v2-small.onnx   # downloaded once, ~100 MB, ignored by git
+    licence: "Depth Anything V2 Small: Apache-2.0 (only Small: Base and Large are non-commercial)"

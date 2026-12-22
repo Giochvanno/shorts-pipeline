@@ -6,6 +6,9 @@ readme = "README.md"
 requires-python = ">=3.12"
 # Runtime dependencies are added step by step, only when a step needs them.
 dependencies = [
+    "numpy>=2.0",                      # parallax: depth maps and pixel maps
+    "onnxruntime>=1.20",               # parallax: the depth model on the CPU
+    "opencv-python-headless>=4.10",    # parallax: remapping frames
     "pydantic>=2.14",
     "pyyaml>=6.0",
 ]
@@ -55,7 +58,7 @@ files = ["pipeline", "tests"]
 plugins = ["pydantic.mypy"]
 
 [[tool.mypy.overrides]]
-module = ["faster_whisper", "faster_whisper.*", "numpy"]  # optional extra, untyped or absent in CI
+module = ["faster_whisper", "faster_whisper.*", "onnxruntime"]  # untyped, or absent in CI
 ignore_missing_imports = true
 
 # --- Tests ------------------------------------------------------------------

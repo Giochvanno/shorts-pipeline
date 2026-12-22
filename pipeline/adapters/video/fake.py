@@ -55,8 +55,12 @@ class FakeVideo:
         *,
         polls_to_finish: int = 1,
         refuse: Refuse | None = None,
+        durations: tuple[int, ...] = DURATIONS,
+        usd_per_second: float = 0.0,
     ) -> None:
         self._model = model
+        self._durations = durations
+        self._usd_per_second = usd_per_second
         self._polls_to_finish = polls_to_finish
         self._refuse = refuse
         self._jobs: dict[str, _Job] = {}
@@ -73,11 +77,13 @@ class FakeVideo:
 
     @property
     def durations(self) -> tuple[int, ...]:
-        return DURATIONS
+        return self._durations
 
     def submit(self, request: ClipRequest) -> ClipJob:
-        if request.duration_s not in DURATIONS:
-            raise ValueError(f"{self._model} makes {DURATIONS} s clips, not {request.duration_s}")
+        if request.duration_s not in self._durations:
+            raise ValueError(
+                f"{self._model} makes {self._durations} s clips, not {request.duration_s}"
+            )
         if not request.image:
             raise ValueError("a clip needs its first frame")
         self.submitted.append(request)
@@ -85,7 +91,8 @@ class FakeVideo:
         job_id = f"fake-{len(self.submitted)}-{digest}"
         refused = self._refuse(request) if self._refuse else None
         self._jobs[job_id] = _Job(request, self._polls_to_finish, refused)
-        return ClipJob(job_id, self.provider, self._model, request.duration_s, cost_usd=0.0)
+        cost = round(self._usd_per_second * request.duration_s, 6)
+        return ClipJob(job_id, self.provider, self._model, request.duration_s, cost_usd=cost)
 
     def poll(self, job: ClipJob) -> ClipResult | None:
         if (job.provider, job.model) != (self.provider, self._model):
@@ -111,6 +118,6 @@ class FakeVideo:
             seed=request.seed,
             provider=self.provider,
             model=self._model,
-            cost_usd=0.0,
+            cost_usd=round(self._usd_per_second * request.duration_s, 6),
             licence="fake: test only, never publish",
         )
