@@ -1,8 +1,10 @@
 """Step `render`: frames + voice (+ music) + hook + captions -> runs/<id>/video.mp4, 1080x1920.
 
-Static frames timed by each scene's share of words, the hook drawn over scene 1,
+Frames timed by each scene's share of words, each moving slowly (Ken Burns, see
+pipeline/motion.py: generated here and piped into FFmpeg), the hook drawn over scene 1,
 word-by-word captions (current word highlighted) from the captions step, optional
-music ducked under the voice. Still to come: Ken Burns motion, loudness normalisation.
+music ducked under the voice. The voice is brought to LOUDNESS_LUFS and the music to
+duck_db under it, both measured first and scaled linearly; a limiter catches the peaks.
 
 Captions skip the hook's words: the hook is already on screen in large type.
 
@@ -18,11 +20,12 @@ plain relative names: no Windows path escaping ("C\\:/...") anywhere.
 import shutil
 import tempfile
 import textwrap
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from itertools import pairwise
 from pathlib import Path
 from typing import Literal
 
+from pipeline import motion
 from pipeline.artifacts import (
     file_hash,
     input_hash,
@@ -33,7 +36,13 @@ from pipeline.artifacts import (
 )
 from pipeline.ass import CaptionStyle, build_ass
 from pipeline.config import SafeZone
-from pipeline.media import MediaError, check_image, has_filter, run_ffmpeg
+from pipeline.media import (
+    MediaError,
+    check_image,
+    has_filter,
+    measure_loudness,
+    run_ffmpeg,
+)
 from pipeline.steps import captions as captions_step
 from pipeline.steps import script as script_step
 from pipeline.steps import visuals as visuals_step
@@ -46,7 +55,11 @@ FONTS_DIR = Path(__file__).resolve().parents[2] / "assets" / "fonts"
 WIDTH, HEIGHT, FPS = 1080, 1920, 30
 CRF = 20  # visually clean, reasonable size
 # Bump when the filter graph changes, so cached videos are rebuilt.
-RENDER_VERSION = 3
+RENDER_VERSION = 4
+
+LOUDNESS_LUFS = -14.0  # what YouTube plays at: louder uploads are turned down to it
+PEAK_LIMIT = 0.84  # the limiter's ceiling, about -1.5 dBFS: headroom for AAC
+MAX_GAIN_DB = 30.0  # never amplify a near-silent take into a wall of noise
 
 CAPTION_FONT_SIZE = 96  # readable on a phone; three words still fit one line
 CAPTION_OUTLINE = 6
@@ -109,7 +122,6 @@ def hook_top(lines: int, place: HookPlace, zone: SafeZone) -> int:
 
 
 def _video_filters(
-    count: int,
     hook_lines: Sequence[str],
     hook_end_s: float,
     *,
@@ -117,17 +129,12 @@ def _video_filters(
     zone: SafeZone,
     place: HookPlace,
 ) -> list[str]:
-    fit = (
-        f"scale={WIDTH}:{HEIGHT}:force_original_aspect_ratio=increase,"
-        f"crop={WIDTH}:{HEIGHT},setsar=1,fps={FPS},format=yuv420p"
-    )
-    parts = [f"[{i}:v]{fit}[v{i}]" for i in range(count)]
-    parts.append("".join(f"[v{i}]" for i in range(count)) + f"concat=n={count}:v=1:a=0[vcat]")
-
+    """Input 0 is the moving picture, already WIDTH x HEIGHT at FPS (piped in)."""
     line_height = HOOK_FONT_SIZE * HOOK_LINE_SPACING
     top = hook_top(len(hook_lines), place, zone)
     text_width = WIDTH - zone.left - zone.right
-    draws = [
+    draws = ["setsar=1", "format=yuv420p"]
+    draws += [
         f"drawtext=fontfile=fonts/font.ttf:textfile=hook_{n}.txt:expansion=none"
         f":fontsize={HOOK_FONT_SIZE}:fontcolor=white:borderw=6:bordercolor=black@0.85"
         f":x={zone.left}+({text_width}-text_w)/2:y={top + n * line_height:.0f}"
@@ -137,18 +144,29 @@ def _video_filters(
     if subtitles:
         # libass loads every file in fontsdir as a font: keep only the font in there.
         draws.append("ass=captions.ass:fontsdir=fonts")
-    parts.append("[vcat]" + ",".join(draws) + "[vout]")
-    return parts
+    return ["[0:v]" + ",".join(draws) + "[vout]"]
 
 
-def _audio_filters(voice_input: int, music_input: int | None, duck_db: float) -> list[str]:
+def gain_db(measured_lufs: float | None, target_lufs: float) -> float:
+    """Linear gain that brings a measured file to the target; 0 for silence."""
+    if measured_lufs is None:
+        return 0.0
+    return max(-MAX_GAIN_DB, min(MAX_GAIN_DB, target_lufs - measured_lufs))
+
+
+def _audio_filters(
+    voice_input: int, music_input: int | None, *, voice_gain_db: float, music_gain_db: float
+) -> list[str]:
     stereo = "aformat=sample_rates=48000:channel_layouts=stereo"
+    limiter = f"alimiter=limit={PEAK_LIMIT}:level=false"
+    voice = f"[{voice_input}:a]{stereo},volume={voice_gain_db:.2f}dB"
     if music_input is None:
-        return [f"[{voice_input}:a]{stereo}[aout]"]
+        return [f"{voice},{limiter}[aout]"]
     return [
-        f"[{voice_input}:a]{stereo}[voice]",
-        f"[{music_input}:a]{stereo},volume=-{duck_db:g}dB[music]",
-        "[voice][music]amix=inputs=2:duration=first:dropout_transition=0:normalize=0[aout]",
+        f"{voice}[voice]",
+        f"[{music_input}:a]{stereo},volume={music_gain_db:.2f}dB[music]",
+        "[voice][music]amix=inputs=2:duration=first:dropout_transition=0:normalize=0,"
+        f"{limiter}[aout]",
     ]
 
 
@@ -180,12 +198,16 @@ def render_video(
         raise ValueError("one frame per scene is required")
     counts = frame_counts(scene_weights, duration_s)
     hook_lines = wrap_hook(hook)
+    stills = [motion.load_still(frame) for frame in frames]  # fail before FFmpeg starts
+    voice_level = measure_loudness(voice)
+    voice_gain = gain_db(voice_level.integrated_lufs if voice_level else None, LOUDNESS_LUFS)
+    music_gain = -duck_db  # an unmeasurable track keeps its own level, ducked
+    if music is not None and (music_level := measure_loudness(music)) is not None:
+        music_gain = gain_db(music_level.integrated_lufs, LOUDNESS_LUFS - duck_db)
 
-    args: list[str] = []
-    for frame, count in zip(frames, counts, strict=True):
-        args += ["-loop", "1", "-framerate", str(FPS), "-t", f"{count / FPS:.6f}"]
-        args += ["-i", str(frame.resolve())]
-    voice_input = len(frames)
+    args = ["-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{WIDTH}x{HEIGHT}"]
+    args += ["-framerate", str(FPS), "-i", "-"]
+    voice_input = 1
     args += ["-i", str(voice.resolve())]
     music_input: int | None = None
     if music is not None:
@@ -193,14 +215,15 @@ def render_video(
         args += ["-stream_loop", "-1", "-i", str(music.resolve())]
 
     graph = _video_filters(
-        len(frames),
         hook_lines,
         counts[0] / FPS,
         subtitles=bool(subtitles),
         zone=zone,
         place=hook_at,
     )
-    graph += _audio_filters(voice_input, music_input, duck_db)
+    graph += _audio_filters(
+        voice_input, music_input, voice_gain_db=voice_gain, music_gain_db=music_gain
+    )
     tmp = output.with_name(output.stem + ".tmp" + output.suffix)  # FFmpeg needs the .mp4 suffix
     args += [
         "-filter_complex", ";".join(graph),
@@ -223,12 +246,25 @@ def render_video(
         for n, line in enumerate(hook_lines):
             (scratch / f"hook_{n}.txt").write_text(line, encoding="utf-8")
         try:
-            # A 31 s Short renders in ~8 s; 3x its length is a generous backstop.
-            run_ffmpeg(args, cwd=scratch, timeout_s=max(60.0, 3 * duration_s))
+            # Moving frames cost more to draw and encode than stills: a 45 s Short takes
+            # well under a minute on a desktop; 8x its length is a generous backstop.
+            run_ffmpeg(
+                args,
+                cwd=scratch,
+                timeout_s=max(120.0, 8 * duration_s),
+                feed=_moving_frames(stills, counts),
+            )
         except MediaError:
             tmp.unlink(missing_ok=True)
             raise
     tmp.replace(output)
+
+
+def _moving_frames(stills: Sequence[motion.Image], counts: Sequence[int]) -> Iterator[memoryview]:
+    """Every frame of the video in order, one at a time (never all in memory)."""
+    for scene, (still, count) in enumerate(zip(stills, counts, strict=True)):
+        for frame in motion.scene_frames(still, motion.move_for(scene), count, WIDTH, HEIGHT):
+            yield memoryview(frame)
 
 
 def run(ctx: StepContext) -> StepResult:
@@ -274,7 +310,8 @@ def run(ctx: StepContext) -> StepResult:
             "zone": zone.model_dump(),
             "subtitles": subtitles,  # holds every caption time, word and style value
             "duration_s": duration,
-            "settings": [WIDTH, HEIGHT, FPS, CRF],
+            "settings": [WIDTH, HEIGHT, FPS, CRF, LOUDNESS_LUFS, PEAK_LIMIT],
+            "motion": [motion.ZOOM, motion.SIDE_DRIFT, motion.UP_DRIFT],
         }
     )
     if is_cached(output, key):
