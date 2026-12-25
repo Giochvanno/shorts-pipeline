@@ -4,11 +4,16 @@ FFmpeg is called with an argument list (never a shell string), so paths with
 spaces or Cyrillic letters on Windows need no quoting.
 """
 
+import contextlib
 import functools
 import json
+import math
+import re
 import shutil
 import subprocess
-from collections.abc import Sequence
+import tempfile
+import time
+from collections.abc import Buffer, Iterable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -38,9 +43,27 @@ def find_tool(name: str) -> str:
     return path
 
 
-def run_ffmpeg(args: Sequence[str], *, cwd: Path | None = None, timeout_s: float = 600) -> None:
+def run_ffmpeg(
+    args: Sequence[str],
+    *,
+    cwd: Path | None = None,
+    timeout_s: float = 600,
+    feed: Iterable[Buffer] | None = None,
+) -> None:
+    """Run FFmpeg; `feed` streams raw input to its stdin (`-i -`), chunk by chunk.
+
+    A feed is never held in memory whole: a 45 s render pipes about 8 GB of frames.
+    """
     # -xerror: stop at the first decode error. Without it, a broken looped image makes
     # FFmpeg retry forever and the run hangs until the timeout.
+    if feed is not None:
+        _run_fed(
+            [find_tool("ffmpeg"), "-hide_banner", "-loglevel", "error", "-xerror", "-y", *args],
+            feed,
+            cwd=cwd,
+            timeout_s=timeout_s,
+        )
+        return
     command = [
         find_tool("ffmpeg"), "-hide_banner", "-nostdin", "-loglevel", "error", "-xerror", "-y",
         *args,
@@ -60,6 +83,81 @@ def run_ffmpeg(args: Sequence[str], *, cwd: Path | None = None, timeout_s: float
     if result.returncode != 0:
         tail = "\n".join(result.stderr.strip().splitlines()[-8:])
         raise MediaError(f"ffmpeg failed (exit {result.returncode}):\n{tail}")
+
+
+def _run_fed(
+    command: list[str], feed: Iterable[Buffer], *, cwd: Path | None, timeout_s: float
+) -> None:
+    deadline = time.monotonic() + timeout_s
+    # stderr goes to a file, not a pipe: a full pipe nobody reads would stall FFmpeg.
+    with tempfile.TemporaryFile() as errors:
+        process = subprocess.Popen(
+            command, cwd=cwd, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=errors
+        )
+        assert process.stdin is not None
+        try:
+            try:
+                for chunk in feed:
+                    if time.monotonic() > deadline:
+                        raise MediaError(f"ffmpeg timed out after {timeout_s:.0f} s")
+                    process.stdin.write(chunk)
+            except BrokenPipeError:
+                pass  # FFmpeg stopped reading: its exit code and stderr say why
+            finally:
+                with contextlib.suppress(OSError):
+                    process.stdin.close()
+            process.wait(timeout=max(1.0, deadline - time.monotonic()))
+        except subprocess.TimeoutExpired as e:
+            process.kill()
+            process.wait()
+            raise MediaError(f"ffmpeg timed out after {timeout_s:.0f} s") from e
+        except BaseException:
+            # A failing feed (an unreadable frame) or a timeout: never leave FFmpeg behind.
+            process.kill()
+            process.wait()
+            raise
+        errors.seek(0)
+        stderr = errors.read().decode("utf-8", errors="replace")
+    if process.returncode != 0:
+        tail = "\n".join(stderr.strip().splitlines()[-8:])
+        raise MediaError(f"ffmpeg failed (exit {process.returncode}):\n{tail}")
+
+
+SILENCE_LUFS = -70.0  # the gate EBU R128 measures above: anything quieter is silence
+
+
+@dataclass(frozen=True, slots=True)
+class Loudness:
+    """EBU R128 measurement of a whole file (what FFmpeg's loudnorm filter reports)."""
+
+    integrated_lufs: float
+    true_peak_db: float
+
+
+def measure_loudness(path: Path) -> Loudness | None:
+    """Integrated loudness and true peak; None for silence (nothing to normalise)."""
+    command = [
+        find_tool("ffmpeg"), "-hide_banner", "-nostdin", "-nostats", "-i", str(path),
+        "-vn", "-af", "loudnorm=print_format=json", "-f", "null", "-",
+    ]  # fmt: skip
+    try:
+        result = subprocess.run(
+            command, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=120,
+            check=False,
+        )  # fmt: skip
+    except subprocess.TimeoutExpired as e:
+        raise MediaError(f"ffmpeg timed out measuring {path.name}") from e
+    if result.returncode != 0:
+        detail = result.stderr.strip().splitlines()[-1:]
+        raise MediaError(f"ffmpeg could not measure {path.name}: {' '.join(detail)}")
+    found = re.search(r"\{[^{}]*\"input_i\"[^{}]*\}", result.stderr)
+    if found is None:
+        raise MediaError(f"ffmpeg printed no loudness for {path.name}")
+    data = json.loads(found.group(0))
+    integrated, peak = float(data["input_i"]), float(data["input_tp"])  # "-inf" for silence
+    if not (math.isfinite(integrated) and math.isfinite(peak)) or integrated < SILENCE_LUFS:
+        return None
+    return Loudness(integrated, peak)
 
 
 def _rate(value: str | None) -> float | None:

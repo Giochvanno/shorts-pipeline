@@ -8,13 +8,15 @@ import time
 from collections.abc import Callable
 from pathlib import Path
 
+import cv2
+import numpy as np
 import pytest
 
 from pipeline.adapters.images.fake import gradient_png
 from pipeline.artifacts import read_meta
 from pipeline.ass import CaptionStyle, build_ass
 from pipeline.config import SafeZone
-from pipeline.media import MediaError, probe
+from pipeline.media import MediaError, measure_loudness, probe
 from pipeline.steps import captions, render, script, visuals, voice
 from pipeline.steps.base import StepContext, StepError
 from pipeline.steps.captions import CaptionWord
@@ -33,10 +35,11 @@ def _solid(path: Path, colour: tuple[int, int, int]) -> Path:
     return path
 
 
-def _tone(path: Path, seconds: float, *, gaps: bool) -> Path:
+def _tone(path: Path, seconds: float, *, gaps: bool, volume: float = 1.0, hz: int = 330) -> Path:
     """Beeps with silent gaps (like the fake voice) or a continuous tone (like music)."""
-    source = f"sine=f=330:d={seconds}"
+    source = f"sine=f={hz}:d={seconds}"
     graph = "volume='if(lt(mod(t,0.4),0.25),1,0)':eval=frame" if gaps else "anull"
+    graph += f",volume={volume}"
     subprocess.run(
         [
             "ffmpeg",
@@ -105,11 +108,12 @@ def _render(
     *,
     music: Path | None = None,
     hook_at: render.HookPlace = "low",
+    voice: Path | None = None,
 ) -> Path:
     render.render_video(
         frames=[files["a"], files["b"]],
         scene_weights=[1, 1],
-        voice=files["voice"],
+        voice=voice or files["voice"],
         duration_s=4.0,
         hook="This one sounds made up.",
         font=files["font"],
@@ -163,16 +167,74 @@ def test_music_fills_voice_gaps_but_stays_under_the_voice(
     assert probe(with_music).duration_s == pytest.approx(4.0, abs=0.07)
 
 
+def _checker(path: Path) -> Path:
+    """Fine squares: any move of the picture changes most pixels."""
+    ys, xs = np.mgrid[0:1280, 0:720]
+    still = np.where(((ys // 40 + xs // 40) % 2)[..., None] == 1, 230, 30).astype(np.uint8)
+    ok, png = cv2.imencode(".png", np.repeat(still, 3, axis=2))
+    assert ok
+    path.write_bytes(png.tobytes())
+    return path
+
+
+def _difference(a: bytes, b: bytes) -> float:
+    return sum(abs(x - y) for x, y in zip(a, b, strict=True)) / len(a)
+
+
+def test_every_scene_moves(two_scenes: dict[str, Path], tmp_path: Path) -> None:
+    two_scenes["a"], two_scenes["b"] = _checker(tmp_path / "a.png"), _checker(tmp_path / "b.png")
+    video = _render(two_scenes, tmp_path / "out.mp4", hook_at="high")
+    # Scene 1 runs 0-2 s, scene 2 2-4 s; look below the hook (it sits up top here).
+    early, late = _frame(video, 0.3)[-108 * 60 * 3 :], _frame(video, 1.7)[-108 * 60 * 3 :]
+    early2, late2 = _frame(video, 2.3)[-108 * 60 * 3 :], _frame(video, 3.7)[-108 * 60 * 3 :]
+
+    assert _difference(early, late) > 10
+    assert _difference(early2, late2) > 10
+
+
+# Beeps at 330 Hz measure about -24 LUFS at full scale (loudness weighs low notes
+# less); at 1 kHz about -5 LUFS. So: turned up 10 dB, up 24 dB, and down 9 dB.
+@pytest.mark.parametrize(("hz", "volume"), [(330, 1.0), (330, 0.2), (1000, 1.0)])
+def test_the_voice_comes_out_at_youtube_loudness(
+    two_scenes: dict[str, Path], tmp_path: Path, hz: int, volume: float
+) -> None:
+    voice = _tone(tmp_path / "voice.wav", 4.0, gaps=True, volume=volume, hz=hz)
+    level = measure_loudness(_render(two_scenes, tmp_path / "out.mp4", voice=voice))
+
+    assert level is not None
+    assert level.integrated_lufs == pytest.approx(render.LOUDNESS_LUFS, abs=1.0)
+    assert level.true_peak_db < 0
+
+
+@pytest.mark.parametrize("volume", [1.0, 0.1])
+def test_music_sits_duck_db_under_the_voice_target_whatever_its_level(
+    two_scenes: dict[str, Path], tmp_path: Path, volume: float
+) -> None:
+    silent_voice = _tone(tmp_path / "voice.wav", 4.0, gaps=True, volume=0.0)
+    music = _tone(tmp_path / "music.wav", 2.0, gaps=False, volume=volume)
+    video = _render(two_scenes, tmp_path / "out.mp4", voice=silent_voice, music=music)
+    level = measure_loudness(video)
+
+    assert level is not None  # music only: the voice is silent
+    assert level.integrated_lufs == pytest.approx(render.LOUDNESS_LUFS - 18.0, abs=1.0)
+
+
+def test_gain_never_amplifies_silence_or_goes_wild() -> None:
+    assert render.gain_db(None, -14.0) == 0.0
+    assert render.gain_db(-20.0, -14.0) == pytest.approx(6.0)
+    assert render.gain_db(-69.0, -14.0) == render.MAX_GAIN_DB
+
+
 def test_broken_input_fails_fast_and_leaves_nothing(
     two_scenes: dict[str, Path], tmp_path: Path
 ) -> None:
     two_scenes["b"].write_bytes(b"definitely not a png")
 
     started = time.monotonic()
-    with pytest.raises(MediaError, match="ffmpeg failed"):
+    with pytest.raises(MediaError, match=r"b\.png is not a readable image"):
         _render(two_scenes, tmp_path / "out.mp4")
 
-    assert time.monotonic() - started < 30  # without -xerror this hung until the timeout
+    assert time.monotonic() - started < 30  # every frame is read before FFmpeg starts
 
     assert not (tmp_path / "out.mp4").exists()
     assert not list(tmp_path.glob("*.tmp.mp4"))
@@ -217,10 +279,26 @@ def test_step_second_run_is_cached(rendered: StepContext) -> None:
     assert video.stat().st_mtime_ns == before  # not re-encoded
 
 
-def test_step_rerenders_when_a_frame_changes(rendered: StepContext) -> None:
+def _no_encode(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """Caching tests need to know whether the step renders, not to wait for it."""
+    calls: list[str] = []
+
+    def fake_render(*, output: Path, **_: object) -> None:
+        calls.append(output.name)
+        output.write_bytes(b"re-rendered")
+
+    monkeypatch.setattr(render, "render_video", fake_render)
+    return calls
+
+
+def test_step_rerenders_when_a_frame_changes(
+    rendered: StepContext, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls = _no_encode(monkeypatch)
     _solid(visuals.frame_paths(rendered.run_dir, 1)[0], RED)
 
     assert not render.run(rendered).cached
+    assert calls == [render.OUTPUT]
 
 
 def test_step_reports_broken_frame_as_non_retryable(rendered: StepContext) -> None:
@@ -394,13 +472,17 @@ def test_step_draws_captions_but_not_over_the_hook(rendered: StepContext) -> Non
     assert _count(_frame_rgb(video, after_hook), BAND, _white) > 30
 
 
-def test_step_rerenders_when_captions_change(rendered: StepContext) -> None:
+def test_step_rerenders_when_captions_change(
+    rendered: StepContext, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls = _no_encode(monkeypatch)
     path = rendered.run_dir / captions.OUTPUT
     data = json.loads(path.read_text(encoding="utf-8"))
     data["words"][-1]["end"] -= 0.1
     path.write_text(json.dumps(data), encoding="utf-8")
 
     assert not render.run(rendered).cached
+    assert calls == [render.OUTPUT]
 
 
 def test_ffmpeg_without_libass_is_a_clear_error(

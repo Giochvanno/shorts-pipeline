@@ -95,6 +95,7 @@ pipeline/            core library
                      captions: script words + provider (or whisper) timings, aligned with a diff
                      visuals: every new frame reviewed (--real vision); a turned-down one goes to
                      runs/N/rejected_frames/ with the reasons and the scene is drawn with the next seed
+                     render: moving frames, voice brought to -14 LUFS, music 18 dB under it
   text.py            spoken form for comparing ("243" == "two hundred forty-three", "85 %")
   voice_check.py     did the voice say the script: compare, then re-listen to missed
                      stretches with guards against whisper echoing its prompt
@@ -104,6 +105,8 @@ pipeline/            core library
   compare_clips.py   scenes of finished videos animated by every video model and by the
                      parallax: side-by-side films, Claude's review, defects, price per video
   parallax.py        free 2.5D motion from a still: depth (Depth Anything V2 Small) + pixel maps
+  motion.py          Ken Burns: each still zooms and drifts inside the picture, sub-pixel
+                     smooth; the render pipes these frames into FFmpeg ($0)
   adapters/          ports + fakes (llm, tts, images, vision, video, notify) + chaos wrappers
                      http.py: stdlib HTTP behind a swappable transport (fake in tests)
                      llm/claude_cli.py: Claude via `claude -p` on the subscription
