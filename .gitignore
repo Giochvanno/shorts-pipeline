@@ -13,7 +13,8 @@ runs/
 *.db-shm
 
 # Licensed assets we may use but must not redistribute (YouTube Audio Library).
-assets/music/
+assets/music/*
+!assets/music/README.md
 # Model weights downloaded on first use (the depth model of the parallax).
 .models/
 

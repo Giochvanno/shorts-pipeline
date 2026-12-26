@@ -352,6 +352,9 @@ class CaptionsConfig(_Strict):
     # tts: when each word is spoken, as reported by the voice provider (whisper if it
     # reports nothing); whisper: as heard by speech recognition.
     timing_source: Literal["tts", "whisper"]
+    # The hook over scene 1: its own font and colour, or the captions font in white.
+    hook_font: str | None = Field(default=None, min_length=1)
+    hook_color: HexColor | None = None
 
 
 class SafeZone(_Strict):
@@ -384,15 +387,20 @@ class QaConfig(_Strict):
 
 
 class MusicConfig(_Strict):
-    moods: list[str] = Field(min_length=1)
+    moods: list[str] = Field(min_length=1)  # a library track must share one (assets/music)
     duck_below_voice_db: float = Field(ge=6, le=40)
+    # With no fitting track: none (silence under the voice) or drone (generated here, $0,
+    # no licence; dark and droning, so for dark series).
+    fallback: Literal["none", "drone"] = "none"
 
 
 class AnimationConfig(_Strict):
-    """Which scenes a video model animates; the rest get a 2.5D parallax made here ($0).
+    """PLANNED, not used by the render yet: which scenes a video model will animate.
 
     all: every scene. key: the hook and the scenes the script marks is_key (at most 3).
-    hook_only: the hook alone.
+    hook_only: the hook alone. Today every scene is a still with a camera move; the video
+    adapter (adapters/video) and the parallax (parallax.py) are built and tested, the render
+    does not call them yet. `check-config` says so.
     """
 
     mode: Literal["all", "key", "hook_only"] = "key"

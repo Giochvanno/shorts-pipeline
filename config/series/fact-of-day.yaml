@@ -64,14 +64,16 @@ safe_zone:
   left: 60
   right: 192    # like, dislike, comment, share, remix
 
-# Which scenes a video model animates (paid); the others get a 2.5D parallax ($0).
+# PLANNED, not used by the render yet: which scenes a video model will animate (paid),
+# the others a 2.5D parallax ($0). Today every scene is a still with a camera move.
 # all | key (the hook + up to 3 scenes the script marks is_key) | hook_only
 animation:
   mode: key
 
 music:
-  moods: [curious, light]
+  moods: [curious, light]    # a track in assets/music must share one
   duck_below_voice_db: 18    # music sits this many dB under the voice
+  fallback: none             # no fitting track: silence (the drone is for dark series)
 
 qa:
   voice_min_match: 0.95  # whisper must hear this share of the script words, else the voice is redone

@@ -26,6 +26,7 @@ from pathlib import Path
 from typing import Literal
 
 from pipeline import motion
+from pipeline import music as music_module
 from pipeline.artifacts import (
     file_hash,
     input_hash,
@@ -42,6 +43,16 @@ from pipeline.media import (
     has_filter,
     measure_loudness,
     run_ffmpeg,
+)
+from pipeline.music import (
+    DRONE_VERSION,
+    MusicError,
+    Track,
+    choose_track,
+    drone,
+    drone_seed,
+    load_library,
+    write_wav,
 )
 from pipeline.steps import captions as captions_step
 from pipeline.steps import script as script_step
@@ -128,6 +139,7 @@ def _video_filters(
     subtitles: bool,
     zone: SafeZone,
     place: HookPlace,
+    hook_color: str = "#FFFFFF",
 ) -> list[str]:
     """Input 0 is the moving picture, already WIDTH x HEIGHT at FPS (piped in)."""
     line_height = HOOK_FONT_SIZE * HOOK_LINE_SPACING
@@ -135,8 +147,9 @@ def _video_filters(
     text_width = WIDTH - zone.left - zone.right
     draws = ["setsar=1", "format=yuv420p"]
     draws += [
-        f"drawtext=fontfile=fonts/font.ttf:textfile=hook_{n}.txt:expansion=none"
-        f":fontsize={HOOK_FONT_SIZE}:fontcolor=white:borderw=6:bordercolor=black@0.85"
+        f"drawtext=fontfile=hook.ttf:textfile=hook_{n}.txt:expansion=none"
+        f":fontsize={HOOK_FONT_SIZE}:fontcolor=0x{hook_color[1:]}:borderw=6"
+        ":bordercolor=black@0.85"
         f":x={zone.left}+({text_width}-text_w)/2:y={top + n * line_height:.0f}"
         f":enable='lt(t,{hook_end_s:.3f})'"
         for n in range(len(hook_lines))
@@ -184,10 +197,13 @@ def render_video(
     music: Path | None = None,
     duck_db: float = 18.0,
     subtitles: str | None = None,
+    hook_font: Path | None = None,
+    hook_color: str = "#FFFFFF",
 ) -> None:
     """Pure FFmpeg assembly; knows nothing about steps or caching.
 
-    `subtitles` is the text of an ASS file (see pipeline/ass.py).
+    `subtitles` is the text of an ASS file (see pipeline/ass.py). The hook is drawn in
+    `hook_font` (the captions font when None) and `hook_color`.
     """
     if subtitles is not None and not has_filter("ass"):
         raise MediaError(
@@ -220,6 +236,7 @@ def render_video(
         subtitles=bool(subtitles),
         zone=zone,
         place=hook_at,
+        hook_color=hook_color,
     )
     graph += _audio_filters(
         voice_input, music_input, voice_gain_db=voice_gain, music_gain_db=music_gain
@@ -241,6 +258,7 @@ def render_video(
         scratch = Path(scratch_name)
         (scratch / "fonts").mkdir()
         shutil.copyfile(font, scratch / "fonts" / "font.ttf")
+        shutil.copyfile(hook_font or font, scratch / "hook.ttf")  # outside fonts/: libass
         if subtitles is not None:
             (scratch / "captions.ass").write_text(subtitles, encoding="utf-8")
         for n, line in enumerate(hook_lines):
@@ -272,6 +290,9 @@ def run(ctx: StepContext) -> StepResult:
     frames = visuals_step.frame_paths(ctx.run_dir, len(scenes))
     voice, duration = voice_step.voice_file(ctx.run_dir)
     font = font_path(ctx.series.captions.font)
+    hook_font = font_path(ctx.series.captions.hook_font) if ctx.series.captions.hook_font else None
+    hook_color = ctx.series.captions.hook_color or "#FFFFFF"
+    track = _library_track(ctx)
     weights = [max(len(s.narration.split()), 1) for s in scenes]
     hook = scenes[0].narration
     output = ctx.run_dir / OUTPUT
@@ -312,30 +333,38 @@ def run(ctx: StepContext) -> StepResult:
             "duration_s": duration,
             "settings": [WIDTH, HEIGHT, FPS, CRF, LOUDNESS_LUFS, PEAK_LIMIT],
             "motion": [motion.ZOOM, motion.SIDE_DRIFT, motion.UP_DRIFT],
+            "hook_style": [file_hash(hook_font) if hook_font else None, hook_color],
+            "music": _music_key(ctx, track, duration),
         }
     )
     if is_cached(output, key):
         return StepResult(outputs=(output,), cost_usd=0.0, cached=True)
 
     invalidate(output)
-    try:
-        for frame in frames:
-            check_image(frame)
-        render_video(
-            frames=frames,
-            scene_weights=weights,
-            voice=voice,
-            duration_s=duration,
-            hook=hook,
-            font=font,
-            output=output,
-            zone=zone,
-            hook_at=place,
-            subtitles=subtitles,
-        )
-    except MediaError as e:
-        # FFmpeg errors are deterministic for the same inputs: retrying will not help.
-        raise StepError(f"render failed: {e}", retryable=False) from e
+    with tempfile.TemporaryDirectory(prefix="music_") as music_dir:
+        music, note = _music_file(ctx, track, duration, Path(music_dir))
+        try:
+            for frame in frames:
+                check_image(frame)
+            render_video(
+                frames=frames,
+                scene_weights=weights,
+                voice=voice,
+                duration_s=duration,
+                hook=hook,
+                font=font,
+                output=output,
+                zone=zone,
+                hook_at=place,
+                music=music,
+                duck_db=ctx.series.music.duck_below_voice_db,
+                subtitles=subtitles,
+                hook_font=hook_font,
+                hook_color=hook_color,
+            )
+        except MediaError as e:
+            # FFmpeg errors are deterministic for the same inputs: retrying will not help.
+            raise StepError(f"render failed: {e}", retryable=False) from e
 
     write_meta(
         output,
@@ -347,10 +376,44 @@ def run(ctx: StepContext) -> StepResult:
             "duration_s": round(sum(frame_counts(weights, duration)) / FPS, 3),
             "scenes": len(scenes),
             "hook_at": place,
+            "music": note,
             "cost_usd": 0.0,
         },
     )
-    return StepResult(outputs=(output,), cost_usd=0.0, cached=False)
+    return StepResult(outputs=(output,), cost_usd=0.0, cached=False, notes=(note,))
+
+
+def _library_track(ctx: StepContext) -> Track | None:
+    try:
+        library = load_library(music_module.MUSIC_DIR)
+    except MusicError as e:
+        raise StepError(f"music library: {e}", retryable=False) from e
+    return choose_track(library, ctx.series.music.moods, ctx.video_id)
+
+
+def _music_key(ctx: StepContext, track: Track | None, duration_s: float) -> object:
+    """What the music depends on: the track's bytes, or everything the drone is made of."""
+    music = ctx.series.music
+    if track is not None:
+        return ["track", file_hash(track.path), music.duck_below_voice_db]
+    if music.fallback == "drone":
+        seed = drone_seed(ctx.series.id, ctx.video_id)
+        return ["drone", DRONE_VERSION, seed, music.moods, duration_s, music.duck_below_voice_db]
+    return None
+
+
+def _music_file(
+    ctx: StepContext, track: Track | None, duration_s: float, scratch: Path
+) -> tuple[Path | None, str]:
+    """The file to mix under the voice, and the line that tells the user what it is."""
+    music = ctx.series.music
+    if track is not None:
+        return track.path, track.note()
+    if music.fallback == "drone":
+        seed = drone_seed(ctx.series.id, ctx.video_id)
+        path = write_wav(drone(duration_s + 1.0, seed, music.moods), scratch / "drone.wav")
+        return path, "music: generated drone ($0, no licence, any platform)"
+    return None, "music: none (no track in assets/music fits the series moods)"
 
 
 def _subject_position(frame: Path) -> str | None:

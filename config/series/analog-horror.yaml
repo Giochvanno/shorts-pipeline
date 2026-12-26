@@ -62,10 +62,12 @@ visual_bible:
   max_attempts_per_scene: 3
 
 captions:
-  font: Montserrat ExtraBold
+  font: Special Elite         # typewriter, from assets/fonts (Apache 2.0)
   words_per_chunk: 3
   highlight_color: "#B3121B"  # from the palette
   timing_source: tts
+  hook_font: Anton            # tall red title over scene 1 (OFL)
+  hook_color: "#B3121B"
 
 # What the Shorts player covers, px of 1080x1920 (the same figures as fact-of-day).
 safe_zone:
@@ -74,13 +76,15 @@ safe_zone:
   left: 60
   right: 192
 
-# Which scenes a video model animates (paid): the threat in the hook is worth it.
+# PLANNED, not used by the render yet: which scenes a video model will animate (paid).
+# The threat in the hook is worth it. Today every scene is a still with a camera move.
 animation:
   mode: hook_only
 
 music:
-  moods: [dark, ambient, tense]
+  moods: [dark, ambient, tense]   # a track in assets/music must share one
   duck_below_voice_db: 18
+  fallback: drone                 # no fitting track: a generated drone ($0, any platform)
 
 qa:
   voice_min_match: 0.95
