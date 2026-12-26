@@ -7,7 +7,7 @@ import pytest
 
 from pipeline.adapters.llm import LlmRequest
 from pipeline.adapters.llm.fake import FakeLlm, fake_script
-from pipeline.config import SeriesConfig
+from pipeline.config import SeriesConfig, load_series
 from pipeline.steps import script
 from pipeline.steps.base import StepContext, StepError
 
@@ -266,3 +266,71 @@ def test_prompt_asks_for_key_scenes(ctx: StepContext, fake_llm: FakeLlm) -> None
 
     assert '"is_key"' in system
     assert f"at most {script.MAX_KEY_SCENES} scenes" in system
+
+
+# --- series kinds and structure descriptions ---------------------------------------
+
+
+@pytest.fixture
+def horror(ctx: StepContext) -> StepContext:
+    """The same context on a fiction series whose structures say how to build them."""
+    return replace(ctx, series=load_series("analog-horror"))
+
+
+def test_a_fiction_series_writes_a_valid_script(horror: StepContext) -> None:
+    script.run(horror)
+
+    saved = script.load(horror.run_dir)
+    assert saved.structure in horror.series.format.structures
+    assert script.check_script(saved, horror.series, saved.structure) == []
+
+
+def test_a_fiction_series_asks_for_original_lore_not_facts(
+    horror: StepContext, fake_llm: FakeLlm
+) -> None:
+    script.run(horror)
+    system = fake_llm.calls[0].system
+
+    assert "Original fiction" in system
+    assert "existing works" in system  # no borrowed franchises: claims and demonetisation
+    assert "checkable facts" not in system
+    assert "$" not in system
+
+
+def test_a_facts_series_still_asks_for_checkable_facts(ctx: StepContext, fake_llm: FakeLlm) -> None:
+    script.run(ctx)
+    system = fake_llm.calls[0].system
+
+    assert "Only real, checkable facts. List the sources you rely on." in system
+    assert "Original fiction" not in system
+
+
+def test_a_structure_description_reaches_the_prompt(horror: StepContext, fake_llm: FakeLlm) -> None:
+    script.run(horror)
+    structure = script.choose_structure(horror.series, horror.video_id)
+    how = horror.series.format.structures[structure]
+
+    assert how
+    assert f"Structure for this video: {structure}. {how}. Follow it." in fake_llm.calls[0].system
+
+
+def test_a_structure_without_description_reads_as_it_always_did(
+    ctx: StepContext, fake_llm: FakeLlm
+) -> None:
+    """Same prompt, same cache key: videos made before descriptions are not redone."""
+    script.run(ctx)
+    structure = script.choose_structure(ctx.series, ctx.video_id)
+
+    assert f"Structure for this video: {structure}. Follow it.\n" in fake_llm.calls[0].system
+
+
+def test_sources_are_required_for_facts_only(ctx: StepContext, horror: StepContext) -> None:
+    def without_sources(c: StepContext) -> script.Script:
+        data = _fake_script_dict(c)
+        data["sources"] = []
+        return script.parse_script(json.dumps(data))
+
+    facts, fiction = without_sources(ctx), without_sources(horror)
+
+    assert any("no sources" in p for p in script.check_script(facts, ctx.series, facts.structure))
+    assert script.check_script(fiction, horror.series, fiction.structure) == []
