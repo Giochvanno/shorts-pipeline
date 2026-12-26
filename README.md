@@ -41,6 +41,7 @@ uv run pytest                # tests
 
 uv run python -m pipeline run --series fact-of-day               # -> runs/1/video.mp4
 uv run python -m pipeline run --series fact-of-day --chaos 0.3   # same, with failing fakes
+uv run python -m pipeline run --series analog-horror             # another niche: config only
 uv run python -m pipeline status                                 # where every video stands, cash, credit, frames turned down
 uv run python -m pipeline resume --video 1                       # continue a failed or paused video
 uv run python -m pipeline run --series fact-of-day --real llm    # real Claude via `claude -p`
@@ -80,6 +81,8 @@ uv run pytest                # tests
 ```
 assets/fonts/        Montserrat ExtraBold + its OFL licence (hook and captions drawn by FFmpeg)
 config/              channel.yaml (models, budget, upload) + series/*.yaml (style bibles)
+                     + topics/*.yaml; everything about a niche lives in its series file:
+                     fact-of-day (facts with sources), analog-horror (original fiction)
 pipeline/            core library
   config.py          typed config schema; hard rules live in code, not YAML
   state.py           SQLite: step statuses (paused_budget too), restart where it stopped, crash recovery,

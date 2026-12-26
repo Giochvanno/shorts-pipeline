@@ -48,7 +48,7 @@ class Script(BaseModel):
     model_config = ConfigDict(extra="forbid")
     structure: str
     scenes: list[Scene] = Field(min_length=1)
-    sources: list[str] = Field(min_length=1)
+    sources: list[str] = Field(default_factory=list)  # required for facts: check_script
 
     @property
     def narration(self) -> str:
@@ -82,8 +82,27 @@ def hook_word_limit(series: SeriesConfig) -> int:
 
 def choose_structure(series: SeriesConfig, video_id: int) -> str:
     """Rotate structures so consecutive videos never share one."""
-    structures = series.format.structures
-    return structures[video_id % len(structures)]
+    names = list(series.format.structures)
+    return names[video_id % len(names)]
+
+
+# What a script may claim, by the series kind.
+CONTENT_RULES = {
+    "facts": "Only real, checkable facts. List the sources you rely on.",
+    "fiction": (
+        "Original fiction: invent your own entities, places and lore. Never use names,"
+        " characters or lore from existing works (games, films, books, creepypastas, SCP,"
+        ' web series). "sources" stays an empty list.'
+    ),
+}
+
+
+def _sentence(how: str) -> str:
+    """How to build a structure, ready to sit before "Follow it." ("" adds nothing, so a
+    series without descriptions gets the very prompt, and cache keys, it had before)."""
+    if not how:
+        return ""
+    return how.rstrip(".") + ". "
 
 
 def build_prompts(series: SeriesConfig, topic: str, structure: str) -> tuple[str, str]:
@@ -104,6 +123,8 @@ def build_prompts(series: SeriesConfig, topic: str, structure: str) -> tuple[str
         "hook_words": str(hook_word_limit(series)),
         "max_key": str(MAX_KEY_SCENES),
         "structure": structure,
+        "structure_how": _sentence(series.format.structures.get(structure, "")),
+        "content_rule": CONTENT_RULES[series.script.kind],
         "banned_topics": ", ".join(series.script.banned_topics),
         "forbidden": ", ".join(series.visual_bible.forbidden),
         "topic": topic,
@@ -136,6 +157,8 @@ def check_script(script: Script, series: SeriesConfig, structure: str) -> list[s
     problems: list[str] = []
     if script.structure != structure:
         problems.append(f"structure is {script.structure!r}, expected {structure!r}")
+    if series.script.kind == "facts" and not script.sources:
+        problems.append("no sources listed: a facts series names what it relies on")
     if not fmt.scenes.min <= len(script.scenes) <= fmt.scenes.max:
         problems.append(
             f"{len(script.scenes)} scenes, expected {fmt.scenes.min:g}-{fmt.scenes.max:g}"

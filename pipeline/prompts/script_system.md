@@ -9,8 +9,8 @@ $rules
 Hard limits
 - Total length: $min_words to $max_words spoken words ($min_s-$max_s seconds).
 - $min_scenes to $max_scenes scenes. Scene 1 is the hook: at most $hook_words words.
-- Structure for this video: $structure. Follow it.
-- Only real, checkable facts. List the sources you rely on.
+- Structure for this video: $structure. ${structure_how}Follow it.
+- $content_rule
 - Never give or imply advice on: $banned_topics.
 
 Visual descriptions (one per scene)

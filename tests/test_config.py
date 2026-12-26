@@ -85,6 +85,25 @@ def test_series_extras_are_added_to_hard_rules(config_dir: Path) -> None:
     assert "neon" in load_series(SERIES, config_dir).visual_bible.forbidden
 
 
+def test_structures_may_say_how_to_build_them(config_dir: Path) -> None:
+    structures = {"warning": "Open on the threat.", "rules": "", "file": "A report."}
+    _edit_series(config_dir, _set("format", "structures", structures))
+
+    assert load_series(SERIES, config_dir).format.structures == structures
+
+
+def test_a_plain_list_of_structures_has_no_descriptions() -> None:
+    structures = load_series(SERIES).format.structures
+
+    assert list(structures) == ["question_reveal", "myth_vs_fact", "countdown", "comparison"]
+    assert set(structures.values()) == {""}
+
+
+def test_a_series_is_about_facts_unless_it_says_fiction() -> None:
+    assert load_series(SERIES).script.kind == "facts"
+    assert load_series("analog-horror").script.kind == "fiction"
+
+
 # --- broken variants ----------------------------------------------------------------
 
 
@@ -106,6 +125,10 @@ def _set(section: str, key: str, value: Any) -> Mutator:
         pytest.param(_set("format", "duration_s", {"min": 15, "max": 90}), "15-60", id="too-long"),
         pytest.param(_set("format", "structures", ["a", "b"]), "structures", id="few-structures"),
         pytest.param(_set("format", "structures", ["a", "a", "b"]), "unique", id="dup-structures"),
+        pytest.param(
+            _set("format", "structures", {"a": "", " ": "x", "b": ""}), "empty", id="blank-name"
+        ),
+        pytest.param(_set("script", "kind", "poetry"), "kind", id="unknown-script-kind"),
         pytest.param(
             _set("visual_bible", "max_attempts_per_scene", 5), "max_attempts", id="too-many-tries"
         ),

@@ -280,7 +280,9 @@ class FormatConfig(_Strict):
     duration_s: Range
     hook_max_s: float = Field(gt=0, le=3)
     scenes: Range
-    structures: list[str] = Field(min_length=3)
+    # Structure name -> how to build it, one line for the script prompt ("" when the name
+    # says it all). A plain list of names is accepted too.
+    structures: dict[str, str] = Field(min_length=3)
 
     @field_validator("duration_s")
     @classmethod
@@ -289,15 +291,27 @@ class FormatConfig(_Strict):
             raise ValueError("Shorts v1 must be 15-60 s long")
         return v
 
+    @field_validator("structures", mode="before")
+    @classmethod
+    def _names_or_names_with_how(cls, v: object) -> object:
+        if isinstance(v, list):
+            if len(set(v)) != len(v):
+                raise ValueError("structures must be unique")
+            return {name: "" for name in v}
+        return v
+
     @field_validator("structures")
     @classmethod
-    def _unique_structures(cls, v: list[str]) -> list[str]:
-        if len(set(v)) != len(v):
-            raise ValueError("structures must be unique")
-        return v
+    def _clean_structures(cls, v: dict[str, str]) -> dict[str, str]:
+        if any(not name.strip() for name in v):
+            raise ValueError("structure names must not be empty")
+        return {name.strip(): how.strip() for name, how in v.items()}
 
 
 class ScriptConfig(_Strict):
+    # facts: real, checkable facts with sources. fiction: original stories, entities and lore
+    # (never borrowed from existing works), no sources.
+    kind: Literal["facts", "fiction"] = "facts"
     tone: str = Field(min_length=1)
     angle: str = Field(min_length=1)
     rules: list[str]

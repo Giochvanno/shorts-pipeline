@@ -1,0 +1,90 @@
+# Series "Analog Horror": original found-footage horror Shorts - public warnings,
+# survival rules, subject files. The format of the HellReam channel, as a plain series:
+# nothing in the code knows about it. Fields marked [YOURS] are creative decisions:
+# the values below are drafts to start from, rewrite them in your own voice.
+
+id: analog-horror
+title: Analog Horror           # [YOURS]
+
+format:
+  duration_s: { min: 20, max: 35 }
+  hook_max_s: 2             # the threat must land within the first 2 seconds
+  scenes: { min: 5, max: 7 }
+  # Rotated per video so the channel never looks templated (YouTube rule).
+  # [YOURS] name: how to build it (one line, it goes into the script prompt).
+  structures:
+    warning: >-
+      An urgent public notice about one entity. Open on the threat, give two or three
+      signs it is near, end on the one thing the viewer must never do
+    survival_rules: >-
+      A mandatory protocol of four to six numbered rules for surviving one entity, each
+      a short order; the last rule is the most chilling
+    subject_file: >-
+      A calm clinical incident report on one numbered subject: what it is, what happened,
+      why it is still not contained. Flat voice, terrible details
+    if_you_see: >-
+      A second-person escalation: "if you ever see..." the sign, what it really means,
+      and why running is the only answer
+
+script:
+  kind: fiction             # original entities and lore, no sources
+  tone: >-                  # [YOURS]
+    Cold, flat emergency-broadcast narrator. Clipped sentences of four to ten words.
+    No exclamation marks: the dread comes from how calm it sounds.
+  angle: >-                 # [YOURS] what makes this series yours
+    Every entity hides inside something ordinary the viewer sees every day: a pet,
+    a neighbour, a streetlight, a family photo.
+  rules:
+    - Imply, never show gore. No blood, wounds or body horror.
+    - One entity per video, described the same way every time it appears.
+    - End on a line that makes the viewer glance at something around them.
+  extra_banned_topics: [self-harm, real crimes, real people]
+
+voice:
+  # [YOURS] a deep, raspy ElevenLabs voice. The old HellReam engine used the premade
+  # "Clyde"; check that this ID is in your ElevenLabs voices, or paste another one.
+  voice_id: 2EiwWnXFnvU5JabPnv8n
+  stability: 0.5
+  similarity_boost: 0.85
+  speed: 0.95
+
+visual_bible:
+  # [YOURS] prepended to every image prompt.
+  style_prefix: >-
+    1990s analog horror still, grainy found-footage photograph, harsh on-camera flash,
+    deep black shadows, muted desaturated colours, uncanny and eerie
+  palette: ["#0D0D0D", "#B3121B", "#D8D2C4", "#3B4A3F"]   # [YOURS] captions use it
+  colours: near-black shadows, washed-out greys and greens, a single accent of deep red
+  lighting: harsh camera flash at night, everything beyond it pitch black
+  camera: security camera or trail cam view, the entity large in the upper two thirds of the frame, dark empty ground below  # captions sit low
+  # Timestamps and tape noise are drawn later in code, never by the image model.
+  extra_forbidden: [watermark, logo, timestamp, blood, gore]
+  max_attempts_per_scene: 3
+
+captions:
+  font: Montserrat ExtraBold
+  words_per_chunk: 3
+  highlight_color: "#B3121B"  # from the palette
+  timing_source: tts
+
+# What the Shorts player covers, px of 1080x1920 (the same figures as fact-of-day).
+safe_zone:
+  top: 240
+  bottom: 480
+  left: 60
+  right: 192
+
+# Which scenes a video model animates (paid): the threat in the hook is worth it.
+animation:
+  mode: hook_only
+
+music:
+  moods: [dark, ambient, tense]
+  duck_below_voice_db: 18
+
+qa:
+  voice_min_match: 0.95
+  voice_max_redos: 2
+  voice_relisten_max_missed: 0.10
+  rejected_takes_max_mb: 20
+  rejected_frames_max_mb: 30
