@@ -11,7 +11,7 @@ from pipeline.adapters.errors import TransientAdapterError
 from pipeline.adapters.images import ImageRequest, ImageResult
 from pipeline.adapters.images.fake import FakeImages
 from pipeline.artifacts import read_meta
-from pipeline.config import SeriesConfig
+from pipeline.config import SeriesConfig, load_series
 from pipeline.steps import script, visuals
 from pipeline.steps.base import StepContext, StepError
 
@@ -197,3 +197,41 @@ def test_a_retry_uses_a_new_seed_and_meta_records_it(scripted: StepContext) -> N
     meta = read_meta(scripted.run_dir / visuals.FRAMES_DIR / "scene_00.png")
     assert meta is not None and meta["seed"] == base + 1
     assert all(call.seed == base for call in images.calls[2:])  # other scenes: the video's seed
+
+
+# --- shots ------------------------------------------------------------------------------
+
+
+def test_a_shot_replaces_the_bible_camera(series: SeriesConfig) -> None:
+    bible = series.visual_bible.model_copy(update={"shots": {"low": "from low near the floor"}})
+
+    shot = visuals.build_image_prompt(bible, "a wombat on a hill", None, "low")
+    plain = visuals.build_image_prompt(bible, "a wombat on a hill")
+
+    assert "camera: from low near the floor." in shot
+    assert bible.camera not in shot
+    assert plain == visuals.build_image_prompt(series.visual_bible, "a wombat on a hill")
+
+
+def test_the_review_hears_the_view_of_a_shot(series: SeriesConfig) -> None:
+    bible = series.visual_bible.model_copy(update={"shots": {"doorway": "through a door"}})
+
+    with_shot = visuals.review_text(bible, "a wombat", "dusk", "doorway")
+    without = visuals.review_text(bible, "a wombat", "dusk")
+
+    assert with_shot == "a wombat. Light: dusk. View: through a door"
+    assert without == "a wombat. Light: dusk"
+
+
+def test_the_visuals_step_frames_each_scene_by_its_shot(
+    ctx: StepContext, fake_images: FakeImages
+) -> None:
+    horror = replace(ctx, series=load_series("analog-horror"))
+    script.run(horror)
+    visuals.run(horror)
+
+    bible = horror.series.visual_bible
+    shots = [s.shot for s in script.load(horror.run_dir).scenes]
+    assert len(set(shots)) > 1
+    for shot, call in zip(shots, fake_images.calls, strict=True):
+        assert f"camera: {bible.camera_for(shot)}." in call.prompt

@@ -146,6 +146,19 @@ def _set(section: str, key: str, value: Any) -> Mutator:
             id="camera-cues-camera-text",
         ),
         pytest.param(
+            _set("visual_bible", "shots", {"wide": "a dashcam view of the street"}),
+            "shots.wide names 'dashcam'",
+            id="shot-cues-camera-text",
+        ),
+        pytest.param(
+            _set("visual_bible", "shots", {"Wide Shot": "from far away"}),
+            "shot name",
+            id="bad-shot-name",
+        ),
+        pytest.param(
+            _set("visual_bible", "shots", {"wide": "  "}), "no camera line", id="empty-shot"
+        ),
+        pytest.param(
             _set("visual_bible", "max_attempts_per_scene", 5), "max_attempts", id="too-many-tries"
         ),
         pytest.param(_set("voice", "stability", 1.5), "stability", id="unit-out-of-range"),
@@ -267,6 +280,21 @@ def test_check_config_is_honest_about_planned_settings(
 
     assert "planned: animation.mode" in out  # set in the series, not used by the render yet
     assert "assets/music" in out
+
+
+def test_check_config_lists_a_series_shots(capsys: pytest.CaptureFixture[str]) -> None:
+    assert main(["check-config"]) == 0
+
+    assert "    shots: wide, medium, low, doorway, detail" in capsys.readouterr().out
+
+
+def test_a_scene_gets_its_shots_camera_or_the_default(config_dir: Path) -> None:
+    _edit_series(config_dir, _set("visual_bible", "shots", {"wide": " from far away "}))
+    bible = load_series(SERIES, config_dir).visual_bible
+
+    assert bible.camera_for("wide") == "from far away"
+    assert bible.camera_for(None) == bible.camera
+    assert bible.camera_for("detail") == bible.camera  # unknown: the bible's camera
 
 
 def test_check_config_fails_on_a_missing_font(

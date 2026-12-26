@@ -40,6 +40,8 @@ class Scene(BaseModel):
     # The light of this scene (dusk, moonlight, a lamp): the script knows the moment, the
     # bible only has a default. None in scripts written before scenes had it.
     lighting: str | None = Field(default=None, min_length=1, max_length=120)
+    # One of the series' shots (visual_bible.shots), when it has any: the frame's camera.
+    shot: str | None = Field(default=None, min_length=1, max_length=40)
     # Motion matters most here: animated in the "key" mode. False in older scripts.
     is_key: bool = False
 
@@ -105,6 +107,20 @@ def _sentence(how: str) -> str:
     return how.rstrip(".") + ". "
 
 
+def _shot_rules(shots: dict[str, str]) -> str:
+    """The prompt lines on shots ("" for a series without them: its prompt, and cache
+    keys, stay as they were)."""
+    if not shots:
+        return ""
+    lines = [
+        '- Give each scene its shot in "shot", the framing that tells that moment best,'
+        " and vary it across the video. One of:"
+    ]
+    lines += [f"    - {name}: {camera}" for name, camera in shots.items()]
+    lines.append('  Keep camera words out of "visual": the image prompt adds the shot on its own.')
+    return "\n".join(lines) + "\n"
+
+
 def build_prompts(series: SeriesConfig, topic: str, structure: str) -> tuple[str, str]:
     fmt = series.format
     system = Template((PROMPTS_DIR / "script_system.md").read_text(encoding="utf-8"))
@@ -127,6 +143,8 @@ def build_prompts(series: SeriesConfig, topic: str, structure: str) -> tuple[str
         "content_rule": CONTENT_RULES[series.script.kind],
         "banned_topics": ", ".join(series.script.banned_topics),
         "forbidden": ", ".join(series.visual_bible.forbidden),
+        "shots": _shot_rules(series.visual_bible.shots),
+        "shot_field": '"shot": "...", ' if series.visual_bible.shots else "",
         "topic": topic,
     }
     return system.substitute(values), user.substitute(values)
@@ -177,7 +195,12 @@ def check_script(script: Script, series: SeriesConfig, structure: str) -> list[s
             f"{len(script.key_scenes)} scenes marked is_key, at most {MAX_KEY_SCENES}"
             " (the hook is animated anyway)"
         )
+    shots = series.visual_bible.shots
     for number, scene in enumerate(script.scenes, start=1):
+        if shots and scene.shot not in shots:
+            problems.append(
+                f"scene {number} shot is {scene.shot!r}, expected one of: {', '.join(shots)}"
+            )
         problems += [f"scene {number} visual: {p}" for p in visual_problems(scene.visual, series)]
         if scene.lighting is not None:  # goes into the image prompt word for word as well
             problems += [

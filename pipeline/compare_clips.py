@@ -756,7 +756,7 @@ def load_scenes(
                     index=n,
                     frame=frame,
                     visual=scene.visual,
-                    review=visuals.review_text(bible, scene.visual, scene.lighting),
+                    review=visuals.review_text(bible, scene.visual, scene.lighting, scene.shot),
                     seed=visuals.video_seed(video.id, 0),
                 )
             )

@@ -15,12 +15,13 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_valida
 
 DEFAULT_CONFIG_DIR = Path(__file__).resolve().parents[1] / "config"
 
-# Never in a generated image: text is drawn by FFmpeg, faces and hands break most often.
+# Never in a generated image: text is drawn by FFmpeg, human faces and hands break most
+# often. An animal's or a creature's face up close is allowed: a series may need it.
 HARD_FORBIDDEN_VISUALS: tuple[str, ...] = (
     "text",
     "letters",
     "numbers",
-    "close-up faces",
+    "close-up human faces",
     "hands",
     "fingers",
 )
@@ -37,6 +38,7 @@ HexColor = Annotated[str, Field(pattern=r"^#[0-9A-Fa-f]{6}$")]
 Unit = Annotated[float, Field(ge=0.0, le=1.0)]
 
 _SERIES_ID = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
+_SHOT_NAME = re.compile(r"^[a-z][a-z0-9_-]{0,39}$")
 
 
 class ConfigError(Exception):
@@ -346,7 +348,11 @@ class VisualBible(_Strict):
     # None: the hex codes go into the prompt (how videos up to 10 were made).
     colours: str | None = Field(default=None, min_length=1, max_length=200)
     lighting: str = Field(min_length=1)  # the default, for scenes that name no light
-    camera: str = Field(min_length=1)
+    camera: str = Field(min_length=1)  # for every frame, or for scenes with no shot
+    # Optional shot name -> the camera for it. When set, the script picks a shot per scene,
+    # so the frames of a video are framed differently (one camera line for all drew six
+    # alike frames in video 14). Empty: every frame gets `camera`, as before.
+    shots: dict[str, str] = Field(default_factory=dict)
     extra_forbidden: list[str]
     max_attempts_per_scene: int = Field(ge=1, le=3)
 
@@ -354,10 +360,26 @@ class VisualBible(_Strict):
     def forbidden(self) -> tuple[str, ...]:
         return HARD_FORBIDDEN_VISUALS + tuple(self.extra_forbidden)
 
+    def camera_for(self, shot: str | None) -> str:
+        """The camera line of a scene's shot; the bible's camera for no or an unknown shot."""
+        return self.shots.get(shot, self.camera) if shot else self.camera
+
+    @field_validator("shots")
+    @classmethod
+    def _clean_shots(cls, v: dict[str, str]) -> dict[str, str]:
+        for name, camera in v.items():
+            if not _SHOT_NAME.match(name):
+                raise ValueError(f"shot name {name!r}: lowercase letters, digits, - or _")
+            if not camera.strip():
+                raise ValueError(f"shot {name!r} has no camera line")
+        return {name: camera.strip() for name, camera in v.items()}
+
     @model_validator(mode="after")
     def _no_screen_text_cues(self) -> Self:
-        for field in ("style_prefix", "camera", "lighting"):
-            words = re.sub(r"[^a-z0-9-]+", " ", getattr(self, field).lower())
+        lines = {f: getattr(self, f) for f in ("style_prefix", "camera", "lighting")}
+        lines |= {f"shots.{name}": camera for name, camera in self.shots.items()}
+        for field, line in lines.items():
+            words = re.sub(r"[^a-z0-9-]+", " ", line.lower())
             for cue in SCREEN_TEXT_CUES:
                 if re.search(rf"\b{re.escape(cue)}\b", words):
                     raise ValueError(
