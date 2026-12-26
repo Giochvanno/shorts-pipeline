@@ -243,6 +243,25 @@ def test_check_config_fails_on_broken_config(
     assert "speed" in capsys.readouterr().err
 
 
+def test_check_config_is_honest_about_planned_settings(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    assert main(["check-config"]) == 0
+    out = capsys.readouterr().out
+
+    assert "planned: animation.mode" in out  # set in the series, not used by the render yet
+    assert "assets/music" in out
+
+
+def test_check_config_fails_on_a_missing_font(
+    config_dir: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _edit_series(config_dir, _set("captions", "hook_font", "No Such Font"))
+
+    assert main(["check-config", "--config-dir", str(config_dir)]) == 1
+    assert "No Such Font" in capsys.readouterr().err
+
+
 def test_topics_are_twenty_unique_entries() -> None:
     topics = load_topics(SERIES)
 

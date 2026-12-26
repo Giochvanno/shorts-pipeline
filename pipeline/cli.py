@@ -34,6 +34,7 @@ from pipeline.costs import Ledger
 from pipeline.env import load_env
 from pipeline.logs import get_logger, log_to_file
 from pipeline.media import MediaError
+from pipeline.music import MANIFEST, MusicError, load_library
 from pipeline.runner import RetryPolicy, Runner, VideoReport
 from pipeline.state import ReviewRecord, StateStore, StepStatus, UnknownVideoError
 from pipeline.steps import captions as captions_step
@@ -123,8 +124,15 @@ def check_config(config_dir: Path) -> int:
         print(f"ok  channel.yaml  ({channel.channel.name}, upload: {channel.upload.privacy})")
         for series_id in list_series(config_dir):
             series = load_series(series_id, config_dir)
+            for font in filter(None, (series.captions.font, series.captions.hook_font)):
+                render_step.font_path(font)  # a missing font fails here, not mid-render
             print(f"ok  series/{series_id}.yaml  ({series.title})")
-    except ConfigError as e:
+            # Honest about settings that do nothing yet.
+            mode = series.animation.mode
+            print(f"    planned: animation.mode={mode} (the render does not use it yet)")
+        tracks = load_library()
+        print(f"ok  assets/music  ({len(tracks)} tracks in {MANIFEST})")
+    except (ConfigError, StepError, MusicError) as e:
         print(f"error  {e}", file=sys.stderr)
         return 1
     return 0

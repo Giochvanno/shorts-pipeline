@@ -6,16 +6,18 @@ import shutil
 import subprocess
 import time
 from collections.abc import Callable
+from dataclasses import replace
 from pathlib import Path
 
 import cv2
 import numpy as np
 import pytest
 
+from pipeline import music
 from pipeline.adapters.images.fake import gradient_png
 from pipeline.artifacts import read_meta
 from pipeline.ass import CaptionStyle, build_ass
-from pipeline.config import SafeZone
+from pipeline.config import SafeZone, SeriesConfig, load_series
 from pipeline.media import MediaError, measure_loudness, probe
 from pipeline.steps import captions, render, script, visuals, voice
 from pipeline.steps.base import StepContext, StepError
@@ -153,6 +155,36 @@ def test_hook_is_drawn_only_over_the_first_scene(
 
     assert _white_pixels(_frame(video, 0.5)) > 50
     assert _white_pixels(_frame(video, 3.0)) == 0
+
+
+def _reddish(frame: bytes) -> int:
+    return sum(
+        1
+        for i in range(0, len(frame), 3)
+        if frame[i] > 140 and frame[i + 1] < 70 and frame[i + 2] < 70
+    )
+
+
+def test_the_hook_takes_its_own_font_and_colour(
+    two_scenes: dict[str, Path], tmp_path: Path
+) -> None:
+    two_scenes["a"] = _solid(tmp_path / "grey.png", (128, 128, 128))
+    out = tmp_path / "out.mp4"
+    render.render_video(
+        frames=[two_scenes["a"], two_scenes["b"]],
+        scene_weights=[1, 1],
+        voice=two_scenes["voice"],
+        duration_s=4.0,
+        hook="This one sounds made up.",
+        font=two_scenes["font"],
+        output=out,
+        zone=ZONE,
+        hook_font=render.font_path("Anton"),
+        hook_color="#B3121B",
+    )
+
+    assert _reddish(_frame(out, 0.5)) > 30
+    assert _white_pixels(_frame(out, 0.5)) == 0  # not the default white
 
 
 def test_music_fills_voice_gaps_but_stays_under_the_voice(
@@ -495,3 +527,108 @@ def test_ffmpeg_without_libass_is_a_clear_error(
         render.run(rendered)
 
     assert not exc.value.retryable
+
+
+# --- music and hook style chosen by the step ---------------------------------------
+
+
+def _capture_render(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, object]]:
+    """What the step hands to render_video (and the music file's bytes while it exists)."""
+    calls: list[dict[str, object]] = []
+
+    def fake_render(*, output: Path, music: Path | None = None, **kwargs: object) -> None:
+        heard = music.read_bytes()[:4] if music is not None else None
+        calls.append({"music": music, "music_head": heard, **kwargs})
+        output.write_bytes(b"rendered")
+
+    monkeypatch.setattr(render, "render_video", fake_render)
+    return calls
+
+
+def _music_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, manifest: str = "") -> Path:
+    library = tmp_path / "music"
+    library.mkdir()
+    if manifest:
+        (library / music.MANIFEST).write_text(manifest, encoding="utf-8")
+    monkeypatch.setattr(music, "MUSIC_DIR", library)
+    return library
+
+
+def test_a_series_without_a_fitting_track_or_fallback_renders_voice_alone(
+    rendered: StepContext, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _music_dir(tmp_path, monkeypatch)
+    calls = _capture_render(monkeypatch)
+    (rendered.run_dir / render.OUTPUT).unlink()  # the template was rendered the same way
+
+    result = render.run(rendered)  # fact-of-day: fallback none
+
+    assert calls[0]["music"] is None
+    assert result.notes == ("music: none (no track in assets/music fits the series moods)",)
+
+
+def test_a_fitting_library_track_goes_under_the_voice(
+    rendered: StepContext, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    library = _music_dir(
+        tmp_path,
+        monkeypatch,
+        "tracks:\n  - {file: walk.wav, moods: [curious], licence: youtube-audio-library}\n",
+    )
+    _tone(library / "walk.wav", 2.0, gaps=False)
+    calls = _capture_render(monkeypatch)
+
+    result = render.run(rendered)
+
+    assert calls[0]["music"] == library / "walk.wav"
+    assert calls[0]["duck_db"] == rendered.series.music.duck_below_voice_db
+    assert "walk.wav" in result.notes[0] and "YouTube only" in result.notes[0]
+    meta = read_meta(rendered.run_dir / render.OUTPUT)
+    assert meta is not None and "walk.wav" in str(meta["music"])
+
+
+def test_with_no_fitting_track_a_dark_series_gets_a_generated_drone(
+    rendered: StepContext, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _music_dir(tmp_path, monkeypatch)
+    calls = _capture_render(monkeypatch)
+    horror = load_series("analog-horror")
+
+    result = render.run(_with_series(rendered, horror))
+
+    assert calls[0]["music_head"] == b"RIFF"  # a WAV made for this video
+    assert result.notes == ("music: generated drone ($0, no licence, any platform)",)
+    assert calls[0]["hook_font"] == render.font_path("Anton")
+    assert calls[0]["hook_color"] == "#B3121B"
+
+
+def test_a_changed_track_rerenders_the_video(
+    rendered: StepContext, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    library = _music_dir(
+        tmp_path, monkeypatch, "tracks:\n  - {file: walk.wav, moods: [curious], licence: own}\n"
+    )
+    _tone(library / "walk.wav", 2.0, gaps=False)
+    calls = _capture_render(monkeypatch)
+    render.run(rendered)
+    assert render.run(rendered).cached
+
+    _tone(library / "walk.wav", 3.0, gaps=False)  # replaced by another take
+
+    assert not render.run(rendered).cached
+    assert len(calls) == 2
+
+
+def test_a_broken_library_stops_the_render_with_its_reason(
+    rendered: StepContext, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _music_dir(tmp_path, monkeypatch, "tracks:\n  - {file: gone.mp3, moods: [x], licence: own}\n")
+
+    with pytest.raises(StepError, match=r"gone\.mp3") as exc:
+        render.run(rendered)
+
+    assert not exc.value.retryable
+
+
+def _with_series(ctx: StepContext, series: SeriesConfig) -> StepContext:
+    return replace(ctx, series=series)

@@ -2,18 +2,20 @@
 
 [![CI](https://github.com/Giochvanno/shorts-pipeline/actions/workflows/ci.yml/badge.svg)](https://github.com/Giochvanno/shorts-pipeline/actions/workflows/ci.yml)
 
-An AI pipeline that turns an idea into a ready-to-publish YouTube Short:
-script → voice → visuals → captions → render → QA → human approval → upload.
+An AI pipeline that turns an idea into a ready-to-publish YouTube Short.
+
+- **Built:** script → voice → visuals → captions → render (camera motion, loudness, music).
+- **Planned:** animated scenes (the video adapter and the parallax are built and tested, the
+  render does not call them yet), QA, human approval, upload. Until then a person watches
+  the video and uploads it.
 
 The goal is **stability you can measure**, not a demo:
 
-| Target (Shorts v1)                       | Status |
-| ---------------------------------------- | ------ |
-| ≥ 95 % of runs finish without a human    | —      |
-| ≤ $0.75 cash per video (frames stage)    | —      |
-| ≤ 5 min of my time per day               | —      |
-
-Real-provider numbers will come from `python -m pipeline soak --runs 50` in stage 2.
+| Target (Shorts v1)                       | Where it stands                                                       |
+| ---------------------------------------- | --------------------------------------------------------------------- |
+| ≥ 95 % of runs finish without a human    | fakes: 20 of 20 with 40 % of calls failing; no real-provider soak yet |
+| ≤ $0.75 cash per video (frames stage)    | met on video 12: $0.60 cash for the whole video                       |
+| ≤ 5 min of my time per day               | not measured: no daily runs yet                                       |
 
 **Stage 1 (fakes, $0), measured by `tests/test_chaos.py`:** 20 of 20 videos finish
 unattended while 40 % of all adapter calls fail or return garbage; every good answer is
@@ -79,7 +81,9 @@ uv run pytest                # tests
 ## Layout
 
 ```
-assets/fonts/        Montserrat ExtraBold + its OFL licence (hook and captions drawn by FFmpeg)
+assets/fonts/        Montserrat ExtraBold, Special Elite, Anton + their licences (OFL,
+                     Apache 2.0); a series names its caption and hook fonts
+assets/music/        your music library, kept off git (licences): see its README.md
 config/              channel.yaml (models, budget, upload) + series/*.yaml (style bibles)
                      + topics/*.yaml; everything about a niche lives in its series file:
                      fact-of-day (facts with sources), analog-horror (original fiction)
@@ -108,15 +112,19 @@ pipeline/            core library
   compare_clips.py   scenes of finished videos animated by every video model and by the
                      parallax: side-by-side films, Claude's review, defects, price per video
   parallax.py        free 2.5D motion from a still: depth (Depth Anything V2 Small) + pixel maps
+                     (used by compare_clips; the render does not use it yet)
   motion.py          Ken Burns: each still zooms and drifts inside the picture, sub-pixel
                      smooth; the render pipes these frames into FFmpeg ($0)
+  music.py           music under the voice: a library track sharing the series mood, or a
+                     drone generated here ($0, any platform) for dark series
   adapters/          ports + fakes (llm, tts, images, vision, video, notify) + chaos wrappers
                      http.py: stdlib HTTP behind a swappable transport (fake in tests)
                      llm/claude_cli.py: Claude via `claude -p` on the subscription
                      tts/elevenlabs.py: voice + per-character timings, cost from credits
                      images/fal.py: frames on fal (720x1280); size, price and params per model
                      vision/claude_cli.py: frame review (subject, text, blood-like marks) via claude -p
-                     video/: frame -> clip in two halves, submit (paid, saved) and poll,
+                     video/ (not called by the render yet): frame -> clip in two halves,
+                     submit (paid, saved) and poll,
                      so a crash while a clip renders never pays for it twice; fal.py on
                      fal's queue (Hailuo 2.3 Fast, Wan 2.6 Flash)
                      vision/claude_cli.py also reviews clips: the still + 3 frames, morphing
@@ -126,4 +134,4 @@ tests/               unit, architecture, chaos and render tests
 .github/workflows/   CI: lint + types on Linux, tests on Linux and Windows
 ```
 
-`bot/`, `config/music.yaml` and the `Dockerfile` appear in the steps that need them.
+`bot/` and the `Dockerfile` appear in the steps that need them.
