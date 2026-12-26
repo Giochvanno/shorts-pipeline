@@ -329,6 +329,16 @@ class VoiceConfig(_Strict):
     speed: float = Field(ge=0.7, le=1.2)
 
 
+# Words that make image models draw a device's on-screen text into the frame ("CAM 02",
+# a date, a battery icon), which the frame review then turns down. A look (look.py)
+# draws such text in code, crisp and in the safe zone. Learned on video 13.
+SCREEN_TEXT_CUES = (
+    "found footage", "found-footage", "security camera", "security cam", "cctv",
+    "surveillance", "trail cam", "trail camera", "bodycam", "dashcam", "camcorder", "vhs",
+    "timestamp", "date stamp", "viewfinder", "screenshot", "hud", "interface",
+)  # fmt: skip
+
+
 class VisualBible(_Strict):
     style_prefix: str = Field(min_length=1)
     palette: list[HexColor] = Field(min_length=2, max_length=6)  # for captions and code
@@ -343,6 +353,19 @@ class VisualBible(_Strict):
     @property
     def forbidden(self) -> tuple[str, ...]:
         return HARD_FORBIDDEN_VISUALS + tuple(self.extra_forbidden)
+
+    @model_validator(mode="after")
+    def _no_screen_text_cues(self) -> Self:
+        for field in ("style_prefix", "camera", "lighting"):
+            words = re.sub(r"[^a-z0-9-]+", " ", getattr(self, field).lower())
+            for cue in SCREEN_TEXT_CUES:
+                if re.search(rf"\b{re.escape(cue)}\b", words):
+                    raise ValueError(
+                        f"visual_bible.{field} names {cue!r}: image models then draw its "
+                        "on-screen text (CAM 02, a date) into the frame and the review turns "
+                        "it down. Describe the scene, and let a look draw such text"
+                    )
+        return self
 
 
 class CaptionsConfig(_Strict):

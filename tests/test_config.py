@@ -99,6 +99,12 @@ def test_a_plain_list_of_structures_has_no_descriptions() -> None:
     assert set(structures.values()) == {""}
 
 
+def test_a_flash_is_a_light_not_a_camera_interface(config_dir: Path) -> None:
+    _edit_series(config_dir, _set("visual_bible", "lighting", "harsh camera flash at night"))
+
+    assert load_series(SERIES, config_dir).visual_bible.lighting == "harsh camera flash at night"
+
+
 def test_a_series_is_about_facts_unless_it_says_fiction() -> None:
     assert load_series(SERIES).script.kind == "facts"
     assert load_series("analog-horror").script.kind == "fiction"
@@ -129,6 +135,16 @@ def _set(section: str, key: str, value: Any) -> Mutator:
             _set("format", "structures", {"a": "", " ": "x", "b": ""}), "empty", id="blank-name"
         ),
         pytest.param(_set("script", "kind", "poetry"), "kind", id="unknown-script-kind"),
+        pytest.param(
+            _set("visual_bible", "style_prefix", "grainy found-footage photo"),
+            "on-screen text",
+            id="style-cues-camera-text",
+        ),
+        pytest.param(
+            _set("visual_bible", "camera", "Security Camera view from above"),
+            "security camera",
+            id="camera-cues-camera-text",
+        ),
         pytest.param(
             _set("visual_bible", "max_attempts_per_scene", 5), "max_attempts", id="too-many-tries"
         ),
