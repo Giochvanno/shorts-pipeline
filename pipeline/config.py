@@ -282,6 +282,10 @@ class FormatConfig(_Strict):
     duration_s: Range
     hook_max_s: float = Field(gt=0, le=3)
     scenes: Range
+    # Spoken words per second of the finished video, pauses included: turns duration_s and
+    # hook_max_s into word counts for the script. 2.5 fits a voice at speed 1 without
+    # added pauses; a slower voice with pauses needs less.
+    words_per_second: float = Field(default=2.5, ge=1.5, le=3.5)
     # Structure name -> how to build it, one line for the script prompt ("" when the name
     # says it all). A plain list of names is accepted too.
     structures: dict[str, str] = Field(min_length=3)
@@ -329,6 +333,10 @@ class VoiceConfig(_Strict):
     stability: Unit
     similarity_boost: Unit
     speed: float = Field(ge=0.7, le=1.2)
+    # Silence the render adds after each sentence and before each new scene (pacing.py:
+    # code, $0, any provider). 0: the voice as the provider spoke it.
+    sentence_pause_s: float = Field(default=0.0, ge=0.0, le=2.0)
+    scene_pause_s: float = Field(default=0.0, ge=0.0, le=3.0)
 
 
 # Words that make image models draw a device's on-screen text into the frame ("CAM 02",
@@ -353,6 +361,10 @@ class VisualBible(_Strict):
     # so the frames of a video are framed differently (one camera line for all drew six
     # alike frames in video 14). Empty: every frame gets `camera`, as before.
     shots: dict[str, str] = Field(default_factory=dict)
+    # True: the script names one place for the whole video ("setting") and every frame
+    # gets it, so the frames do not jump between countries (video 15: three kinds of road
+    # markings in eight frames). False: each scene describes its own place, as before.
+    one_setting: bool = False
     extra_forbidden: list[str]
     max_attempts_per_scene: int = Field(ge=1, le=3)
 

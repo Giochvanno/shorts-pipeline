@@ -594,10 +594,11 @@ def compare(
         return 2
     run_dir = runs_dir / str(video.id)
     try:
-        scenes = script_step.load(run_dir).scenes
+        loaded = script_step.load(run_dir)
     except StepError as e:
         out.write(f"error  {e}\n")
         return 2
+    scenes, setting = loaded.scenes, loaded.setting
     relit = scene_lighting(lighting, len(scenes))
     if isinstance(relit, str):
         out.write(f"error  {relit}\n")
@@ -610,7 +611,7 @@ def compare(
         bible = bible.model_copy(update={"colours": colours})
     lights = [relit.get(n) or scene.lighting for n, scene in enumerate(scenes, start=1)]
     prompts = [
-        visuals.build_image_prompt(bible, scene.visual, light, scene.shot)
+        visuals.build_image_prompt(bible, scene.visual, light, scene.shot, setting)
         for scene, light in zip(scenes, lights, strict=True)
     ]
     seed = visuals.video_seed(video.id, 0)

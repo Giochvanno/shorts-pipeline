@@ -19,10 +19,23 @@ def _pick(options: list[str], seed: str) -> str:
     return options[digest % len(options)]
 
 
-# Read from the script prompt, as the real model reads them: the scene count asked for and
-# the series' shots (pipeline/prompts/script_system.md).
+# Read from the script prompt, as the real model reads them: the scene count and length
+# asked for, the series' shots and whether it keeps one setting
+# (pipeline/prompts/script_system.md).
 _SCENE_RANGE = re.compile(r"^- (\d+) to \d+ scenes\.", re.MULTILINE)
+_MAX_WORDS = re.compile(r"^- Total length: \d+ to (\d+) spoken words", re.MULTILINE)
 _SHOT = re.compile(r"^    - ([a-z][a-z0-9_-]*): ", re.MULTILINE)
+_SETTING = '"setting": "..."'
+
+
+def _fit(scenes: list[tuple[str, str]], max_words: int) -> list[tuple[str, str]]:
+    """Shorten every line after the hook until the script fits `max_words`."""
+    hook, rest = scenes[0], scenes[1:]
+    each = max((max_words - len(hook[0].split())) // max(len(rest), 1), 3)
+    short = [(" ".join(n.split()[:each]).rstrip(",.") + ".", v) for n, v in rest]
+    return [hook, *short]
+
+
 _SHORT_SCENE = ("It is still out there.", "a long empty corridor at night")
 
 
@@ -56,10 +69,17 @@ def fake_script(request: LlmRequest) -> str:
     wanted = _SCENE_RANGE.search(request.system)
     while wanted and len(scenes) < int(wanted.group(1)):
         scenes.insert(-1, _SHORT_SCENE)  # a few words each: the length stays in range
+    longest = _MAX_WORDS.search(request.system)
+    if longest and sum(len(n.split()) for n, _ in scenes) > int(longest.group(1)):
+        scenes = _fit(scenes, int(longest.group(1)))
     shots = _SHOT.findall(request.system)
+    setting = (
+        {"setting": "a quiet valley road in late autumn"} if _SETTING in request.system else {}
+    )
     return json.dumps(
         {
             "structure": structure,
+            **setting,
             "scenes": [
                 {
                     "narration": n,

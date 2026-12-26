@@ -84,7 +84,7 @@ def show_checks(
     fmt = series.format
     limit = script_step.hook_word_limit(series)
     hook_words = len(script.scenes[0].narration.split()) if script.scenes else 0
-    duration = script.estimated_duration_s
+    duration = script.estimated_duration_s(fmt.words_per_second)
     checks = [
         (script.structure == structure, f"structure {script.structure!r} (asked {structure!r})"),
         (
@@ -93,7 +93,7 @@ def show_checks(
         ),
         (
             fmt.duration_s.min <= duration <= fmt.duration_s.max,
-            f"~{duration:.0f} s at {script_step.WORDS_PER_SECOND} words/s, {script.word_count}"
+            f"~{duration:.0f} s at {fmt.words_per_second:g} words/s, {script.word_count}"
             f" words (allowed {fmt.duration_s.min:g}-{fmt.duration_s.max:g} s)",
         ),
         (hook_words <= limit, f"hook {hook_words} words (limit {limit})"),
@@ -177,7 +177,7 @@ def watch_live(
             (
                 f"scene {n}",
                 visuals.build_image_prompt(
-                    series.visual_bible, scene.visual, scene.lighting, scene.shot
+                    series.visual_bible, scene.visual, scene.lighting, scene.shot, script.setting
                 ),
             )
             for n, scene in enumerate(script.scenes, start=1)
@@ -226,7 +226,7 @@ def watch_replay(out: TextIO, runs_dir: Path, video_id: int) -> int:
             prompts.append((label, str(frame_meta["prompt"])))
         else:
             built = visuals.build_image_prompt(
-                series.visual_bible, scene.visual, scene.lighting, scene.shot
+                series.visual_bible, scene.visual, scene.lighting, scene.shot, script.setting
             )
             prompts.append((f"scene {n + 1} (not drawn yet)", built))
     show_image_prompts(out, prompts)

@@ -235,3 +235,31 @@ def test_the_visuals_step_frames_each_scene_by_its_shot(
     assert len(set(shots)) > 1
     for shot, call in zip(shots, fake_images.calls, strict=True):
         assert f"camera: {bible.camera_for(shot)}." in call.prompt
+
+
+def test_the_videos_setting_goes_into_every_prompt_and_review(series: SeriesConfig) -> None:
+    bible = series.visual_bible
+    road = "a two-lane road with a yellow centre line through pine forest."
+
+    prompt = visuals.build_image_prompt(bible, "a deer", "moonlight", None, road)
+    review = visuals.review_text(bible, "a deer", "moonlight", None, road)
+
+    assert "a deer. setting: a two-lane road with a yellow centre line through pine forest." in (
+        prompt
+    )
+    assert review == (
+        "a deer. Light: moonlight. Setting: a two-lane road with a yellow centre line through"
+        " pine forest"
+    )
+
+
+def test_the_visuals_step_sends_the_scripts_setting(
+    ctx: StepContext, fake_images: FakeImages
+) -> None:
+    horror = replace(ctx, series=load_series("analog-horror"))
+    script.run(horror)
+    visuals.run(horror)
+
+    setting = script.load(horror.run_dir).setting
+    assert setting
+    assert all(f"setting: {setting}." in call.prompt for call in fake_images.calls)

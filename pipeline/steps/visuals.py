@@ -68,11 +68,16 @@ def looks_like_image(data: bytes, fmt: str) -> bool:
 
 
 def build_image_prompt(
-    bible: VisualBible, scene_visual: str, lighting: str | None = None, shot: str | None = None
+    bible: VisualBible,
+    scene_visual: str,
+    lighting: str | None = None,
+    shot: str | None = None,
+    setting: str | None = None,
 ) -> str:
-    """Style + the scene + its light (the bible's default if the scene names none) + camera
-    (its shot's, if the series has shots) + colours (in words when the bible has them: hex
-    codes are text to an image model)."""
+    """Style + the scene + the video's one setting (if the series keeps one) + its light
+    (the bible's default if the scene names none) + camera (its shot's, if the series has
+    shots) + colours (in words when the bible has them: hex codes are text to an image
+    model)."""
     colours = (
         f"colours: {bible.colours.strip()}"
         if bible.colours
@@ -81,6 +86,7 @@ def build_image_prompt(
     parts = [
         bible.style_prefix.strip().rstrip("."),
         scene_visual.strip().rstrip("."),
+        *([f"setting: {setting.strip().rstrip('.')}"] if setting else []),
         f"lighting: {(lighting or bible.lighting).strip()}",
         f"camera: {bible.camera_for(shot)}",
         colours,
@@ -107,11 +113,18 @@ class _Drawn:
 
 
 def review_text(
-    bible: VisualBible, scene_visual: str, lighting: str | None, shot: str | None = None
+    bible: VisualBible,
+    scene_visual: str,
+    lighting: str | None,
+    shot: str | None = None,
+    setting: str | None = None,
 ) -> str:
-    """What the reviewer compares the frame with: the scene and its light, and the view of
-    its shot if it has one (a door frame or a far-off subject is then asked for)."""
+    """What the reviewer compares the frame with: the scene and its light, the video's
+    setting and the view of its shot if it has them (a door frame or a far-off subject is
+    then asked for)."""
     text = f"{scene_visual.strip().rstrip('.')}. Light: {(lighting or bible.lighting).strip()}"
+    if setting:
+        text += f". Setting: {setting.strip().rstrip('.')}"
     if shot and shot in bible.shots:
         text += f". View: {bible.shots[shot]}"
     return text
@@ -294,7 +307,8 @@ def _store_pending(
 
 
 def run(ctx: StepContext) -> StepResult:
-    scenes = script_step.load(ctx.run_dir).scenes
+    script = script_step.load(ctx.run_dir)
+    scenes, setting = script.scenes, script.setting
     bible = ctx.series.visual_bible
     frames_dir = ctx.run_dir / FRAMES_DIR
     seed = video_seed(ctx.video_id, ctx.revision)
@@ -304,8 +318,8 @@ def run(ctx: StepContext) -> StepResult:
     called = False
 
     for index, scene in enumerate(scenes):
-        prompt = build_image_prompt(bible, scene.visual, scene.lighting, scene.shot)
-        review = review_text(bible, scene.visual, scene.lighting, scene.shot)
+        prompt = build_image_prompt(bible, scene.visual, scene.lighting, scene.shot, setting)
+        review = review_text(bible, scene.visual, scene.lighting, scene.shot, setting)
         key = input_hash(
             {
                 "step": "visuals",

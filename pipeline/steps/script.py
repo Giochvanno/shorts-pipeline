@@ -51,6 +51,8 @@ class Script(BaseModel):
     structure: str
     scenes: list[Scene] = Field(min_length=1)
     sources: list[str] = Field(default_factory=list)  # required for facts: check_script
+    # The one place of the whole video, added to every frame (visual_bible.one_setting).
+    setting: str | None = Field(default=None, min_length=1, max_length=300)
 
     @property
     def narration(self) -> str:
@@ -60,9 +62,8 @@ class Script(BaseModel):
     def word_count(self) -> int:
         return len(self.narration.split())
 
-    @property
-    def estimated_duration_s(self) -> float:
-        return self.word_count / WORDS_PER_SECOND
+    def estimated_duration_s(self, words_per_second: float = WORDS_PER_SECOND) -> float:
+        return self.word_count / words_per_second
 
     @property
     def key_scenes(self) -> list[int]:
@@ -79,7 +80,7 @@ class Script(BaseModel):
 
 
 def hook_word_limit(series: SeriesConfig) -> int:
-    return math.floor(series.format.hook_max_s * WORDS_PER_SECOND) + 1
+    return math.floor(series.format.hook_max_s * series.format.words_per_second) + 1
 
 
 def choose_structure(series: SeriesConfig, video_id: int) -> str:
@@ -107,6 +108,14 @@ def _sentence(how: str) -> str:
     return how.rstrip(".") + ". "
 
 
+SETTING_RULE = (
+    '- Name the one place where the whole video happens in "setting": one line with the'
+    " details that keep\n  every frame in that same place (the region, the kind of road,"
+    " street or building, its markings,\n  the season). It is added to every image, so"
+    ' "visual" says only what this frame shows in it.\n'
+)
+
+
 def _shot_rules(shots: dict[str, str]) -> str:
     """The prompt lines on shots ("" for a series without them: its prompt, and cache
     keys, stay as they were)."""
@@ -130,8 +139,8 @@ def build_prompts(series: SeriesConfig, topic: str, structure: str) -> tuple[str
         "tone": series.script.tone,
         "angle": series.script.angle,
         "rules": "\n".join(f"  - {rule}" for rule in series.script.rules),
-        "min_words": str(math.ceil(fmt.duration_s.min * WORDS_PER_SECOND)),
-        "max_words": str(math.floor(fmt.duration_s.max * WORDS_PER_SECOND)),
+        "min_words": str(math.ceil(fmt.duration_s.min * fmt.words_per_second)),
+        "max_words": str(math.floor(fmt.duration_s.max * fmt.words_per_second)),
         "min_s": f"{fmt.duration_s.min:g}",
         "max_s": f"{fmt.duration_s.max:g}",
         "min_scenes": f"{fmt.scenes.min:g}",
@@ -145,6 +154,8 @@ def build_prompts(series: SeriesConfig, topic: str, structure: str) -> tuple[str
         "forbidden": ", ".join(series.visual_bible.forbidden),
         "shots": _shot_rules(series.visual_bible.shots),
         "shot_field": '"shot": "...", ' if series.visual_bible.shots else "",
+        "setting_rule": SETTING_RULE if series.visual_bible.one_setting else "",
+        "setting_field": ' "setting": "...",\n' if series.visual_bible.one_setting else "",
         "topic": topic,
     }
     return system.substitute(values), user.substitute(values)
@@ -181,7 +192,7 @@ def check_script(script: Script, series: SeriesConfig, structure: str) -> list[s
         problems.append(
             f"{len(script.scenes)} scenes, expected {fmt.scenes.min:g}-{fmt.scenes.max:g}"
         )
-    duration = script.estimated_duration_s
+    duration = script.estimated_duration_s(fmt.words_per_second)
     if not fmt.duration_s.min <= duration <= fmt.duration_s.max:
         problems.append(
             f"~{duration:.0f} s ({script.word_count} words),"
@@ -195,6 +206,11 @@ def check_script(script: Script, series: SeriesConfig, structure: str) -> list[s
             f"{len(script.key_scenes)} scenes marked is_key, at most {MAX_KEY_SCENES}"
             " (the hook is animated anyway)"
         )
+    if series.visual_bible.one_setting:
+        if script.setting is None:
+            problems.append('no "setting": this series keeps every frame in one place')
+        else:  # goes into every image prompt word for word
+            problems += [f"setting: {p}" for p in visual_problems(script.setting, series)]
     shots = series.visual_bible.shots
     for number, scene in enumerate(script.scenes, start=1):
         if shots and scene.shot not in shots:
@@ -269,7 +285,9 @@ def run(ctx: StepContext) -> StepResult:
             "model": response.model,
             "cost_usd": response.cost_usd,
             "words": script.word_count,
-            "estimated_duration_s": round(script.estimated_duration_s, 1),
+            "estimated_duration_s": round(
+                script.estimated_duration_s(ctx.series.format.words_per_second), 1
+            ),
         },
     )
     return StepResult(outputs=(output,), cost_usd=response.cost_usd, cached=False)
