@@ -1,9 +1,11 @@
 """Step `render`: frames + voice (+ music) + hook + captions -> runs/<id>/video.mp4, 1080x1920.
 
-Frames timed by each scene's share of words, each moving slowly (Ken Burns, see
-pipeline/motion.py: generated here and piped into FFmpeg), the hook drawn over scene 1,
-word-by-word captions (current word highlighted) from the captions step, optional
-music ducked under the voice. The voice is brought to LOUDNESS_LUFS and the music to
+Each scene's frame comes just before its first spoken word (the voice's word timings;
+the share of words if they cannot place the cuts). The series' pauses go into the voice
+first (pipeline/pacing.py), and the captions and cuts move with them. Each frame moves
+slowly (Ken Burns, see pipeline/motion.py: generated here and piped into FFmpeg), the hook
+drawn over scene 1, word-by-word captions (current word highlighted) from the captions
+step, optional music ducked under the voice. The voice is brought to LOUDNESS_LUFS and the music to
 duck_db under it, both measured first and scaled linearly; a limiter catches the peaks.
 
 Captions skip the hook's words: the hook is already on screen in large type.
@@ -25,7 +27,7 @@ from itertools import pairwise
 from pathlib import Path
 from typing import Literal
 
-from pipeline import motion
+from pipeline import motion, pacing
 from pipeline import music as music_module
 from pipeline.artifacts import (
     file_hash,
@@ -62,6 +64,7 @@ from pipeline.music import (
     load_library,
     write_wav,
 )
+from pipeline.pacing import PACING_VERSION
 from pipeline.steps import captions as captions_step
 from pipeline.steps import script as script_step
 from pipeline.steps import visuals as visuals_step
@@ -73,8 +76,9 @@ FONTS_DIR = Path(__file__).resolve().parents[2] / "assets" / "fonts"
 
 WIDTH, HEIGHT, FPS = 1080, 1920, 30
 CRF = 20  # visually clean, reasonable size
-# Bump when the filter graph changes, so cached videos are rebuilt.
-RENDER_VERSION = 5
+# Bump when the filter graph or the timing changes, so cached videos are rebuilt.
+# 6: scene cuts on the voice's word timings instead of the share of words.
+RENDER_VERSION = 6
 
 FrameFilter = Callable[[motion.Image, int], motion.Image]  # (frame, frame number) -> frame
 
@@ -230,12 +234,14 @@ def render_video(
     frame_filter: FrameFilter | None = None,
     sfx: Path | None = None,
     sfx_db: float = 22.0,
+    scene_counts: Sequence[int] | None = None,
 ) -> None:
     """Pure FFmpeg assembly; knows nothing about steps or caching.
 
     `subtitles` is the text of an ASS file (see pipeline/ass.py). The hook is drawn in
     `hook_font` (the captions font when None) and `hook_color`. `frame_filter` changes
     each moving frame (a look); `sfx` plays `sfx_db` under the voice (glitch static).
+    `scene_counts` (frames per scene) replaces timing by `scene_weights`.
     """
     if subtitles is not None and not has_filter("ass"):
         raise MediaError(
@@ -244,7 +250,9 @@ def render_video(
         )
     if len(frames) != len(scene_weights):
         raise ValueError("one frame per scene is required")
-    counts = frame_counts(scene_weights, duration_s)
+    counts = list(scene_counts) if scene_counts else frame_counts(scene_weights, duration_s)
+    if len(counts) != len(frames):
+        raise ValueError("one frame count per scene is required")
     hook_lines = wrap_hook(hook)
     stills = [motion.load_still(frame) for frame in frames]  # fail before FFmpeg starts
     voice_level = measure_loudness(voice)
@@ -327,15 +335,28 @@ def _moving_frames(
 def run(ctx: StepContext) -> StepResult:
     scenes = script_step.load(ctx.run_dir).scenes
     frames = visuals_step.frame_paths(ctx.run_dir, len(scenes))
-    voice, duration = voice_step.voice_file(ctx.run_dir)
+    spoken, spoken_s = voice_step.voice_file(ctx.run_dir)
     font = font_path(ctx.series.captions.font)
     hook_font = font_path(ctx.series.captions.hook_font) if ctx.series.captions.hook_font else None
     hook_color = ctx.series.captions.hook_color or "#FFFFFF"
     track = _library_track(ctx)
     weights = [max(len(s.narration.split()), 1) for s in scenes]
+    scene_words = [len(s.narration.split()) for s in scenes]
     hook = scenes[0].narration
     output = ctx.run_dir / OUTPUT
     words, chunks = captions_step.load(ctx.run_dir)
+    voice_cfg = ctx.series.voice
+    pauses = pacing.pauses(
+        words,
+        scene_words,
+        sentence_s=voice_cfg.sentence_pause_s,
+        scene_s=voice_cfg.scene_pause_s,
+    )
+    words, chunks = pacing.paced_words(words, pauses), pacing.paced_chunks(chunks, pauses)
+    duration = spoken_s + pacing.total_s(pauses)
+    counts = pacing.scene_counts(words, scene_words, duration, FPS) or frame_counts(
+        weights, duration
+    )
     style = ctx.series.captions
     zone = ctx.series.safe_zone
     place = hook_place(_subject_position(frames[0]))
@@ -362,9 +383,11 @@ def run(ctx: StepContext) -> StepResult:
             "step": "render",
             "version": RENDER_VERSION,
             "frames": [file_hash(f) for f in frames],
-            "voice": file_hash(voice),
+            "voice": file_hash(spoken),
+            "pauses": [PACING_VERSION, [[p.at_s, p.length_s] for p in pauses]],
             "font": file_hash(font),
             "weights": weights,
+            "counts": counts,
             "hook": hook,
             "hook_at": place,
             "zone": zone.model_dump(),
@@ -382,8 +405,12 @@ def run(ctx: StepContext) -> StepResult:
 
     invalidate(output)
     with tempfile.TemporaryDirectory(prefix="music_") as music_dir:
+        voice = (
+            pacing.pace_voice(spoken, pauses, Path(music_dir) / "voice_paced.wav")
+            if pauses
+            else spoken
+        )
         music, note = _music_file(ctx, track, duration, Path(music_dir))
-        counts = frame_counts(weights, duration)
         frame_filter, sfx, look_note = _look(ctx, counts, Path(music_dir))
         try:
             for frame in frames:
@@ -406,6 +433,7 @@ def run(ctx: StepContext) -> StepResult:
                 frame_filter=frame_filter,
                 sfx=sfx,
                 sfx_db=ctx.series.look.glitch_sound_below_voice_db,
+                scene_counts=counts,
             )
         except MediaError as e:
             # FFmpeg errors are deterministic for the same inputs: retrying will not help.
@@ -418,7 +446,8 @@ def run(ctx: StepContext) -> StepResult:
             "width": WIDTH,
             "height": HEIGHT,
             "fps": FPS,
-            "duration_s": round(sum(frame_counts(weights, duration)) / FPS, 3),
+            "duration_s": round(sum(counts) / FPS, 3),
+            "pauses_s": round(pacing.total_s(pauses), 2),
             "scenes": len(scenes),
             "hook_at": place,
             "music": note,

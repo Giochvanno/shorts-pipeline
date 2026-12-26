@@ -737,3 +737,69 @@ def test_glitch_static_sits_well_under_the_voice(
 
     assert level is not None  # the static alone: the voice is silent
     assert level.integrated_lufs == pytest.approx(render.LOUDNESS_LUFS - 22, abs=1.5)
+
+
+# --- pacing: cuts on the voice, pauses ---------------------------------------------------
+
+
+def _scene_words(ctx: StepContext) -> list[int]:
+    return [len(s.narration.split()) for s in script.load(ctx.run_dir).scenes]
+
+
+def test_each_scene_cuts_just_before_its_first_spoken_word(
+    rendered: StepContext, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _music_dir(tmp_path, monkeypatch)
+    calls = _capture_render(monkeypatch)
+    (rendered.run_dir / render.OUTPUT).unlink()
+
+    render.run(rendered)  # fact-of-day: no pauses
+
+    words, _ = captions.load(rendered.run_dir)
+    counts = calls[0]["scene_counts"]
+    assert isinstance(counts, list)
+    cut_s = np.cumsum(counts[:-1]) / render.FPS
+    firsts = np.cumsum(_scene_words(rendered)[:-1])
+    for cut, first in zip(cut_s, firsts, strict=True):
+        assert words[first].start - 0.1 - 1 / render.FPS <= cut <= words[first].start
+    assert sum(counts) == round(voice.duration_s(rendered.run_dir) * render.FPS)
+
+
+def test_a_series_with_pauses_slows_the_voice_and_moves_the_captions(
+    rendered: StepContext, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _music_dir(tmp_path, monkeypatch)
+    heard: list[dict[str, object]] = []
+
+    def fake_render(*, output: Path, voice: Path, duration_s: float, **kwargs: object) -> None:
+        heard.append({"voice_s": probe(voice).duration_s, "duration_s": duration_s, **kwargs})
+        output.write_bytes(b"rendered")
+
+    monkeypatch.setattr(render, "render_video", fake_render)
+    horror = load_series("analog-horror")
+    spoken_s = voice.duration_s(rendered.run_dir)
+
+    result = render.run(_with_series(rendered, horror))
+
+    meta = read_meta(rendered.run_dir / render.OUTPUT)
+    assert meta is not None
+    added = float(meta["pauses_s"])
+    scenes = len(_scene_words(rendered))
+    assert added >= (scenes - 1) * horror.voice.scene_pause_s  # one before every new scene
+    assert heard[0]["duration_s"] == pytest.approx(spoken_s + added)
+    assert heard[0]["voice_s"] == pytest.approx(spoken_s + added, abs=0.05)
+    last_caption = re.findall(r"Dialogue: \d+,([\d:.]+),([\d:.]+)", str(heard[0]["subtitles"]))[-1]
+    h, m, s = last_caption[1].split(":")
+    assert float(h) * 3600 + float(m) * 60 + float(s) > spoken_s  # moved past the spoken end
+    assert result.cost_usd == 0
+
+
+def test_a_paced_video_runs_as_long_as_its_paced_voice(rendered: StepContext) -> None:
+    horror = _with_series(rendered, load_series("analog-horror"))
+
+    render.run(horror)
+
+    meta = read_meta(rendered.run_dir / render.OUTPUT)
+    assert meta is not None
+    expected = voice.duration_s(rendered.run_dir) + float(meta["pauses_s"])
+    assert probe(rendered.run_dir / render.OUTPUT).duration_s == pytest.approx(expected, abs=0.07)

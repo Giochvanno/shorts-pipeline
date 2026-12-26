@@ -162,6 +162,10 @@ def _set(section: str, key: str, value: Any) -> Mutator:
             _set("visual_bible", "max_attempts_per_scene", 5), "max_attempts", id="too-many-tries"
         ),
         pytest.param(_set("voice", "stability", 1.5), "stability", id="unit-out-of-range"),
+        pytest.param(_set("voice", "scene_pause_s", 5), "scene_pause_s", id="pause-too-long"),
+        pytest.param(
+            _set("format", "words_per_second", 1.0), "words_per_second", id="too-slow-to-plan"
+        ),
         pytest.param(
             _set("captions", "highlight_color", "#123456"), "palette", id="caption-off-palette"
         ),
@@ -285,7 +289,7 @@ def test_check_config_is_honest_about_planned_settings(
 def test_check_config_lists_a_series_shots(capsys: pytest.CaptureFixture[str]) -> None:
     assert main(["check-config"]) == 0
 
-    assert "    shots: wide, medium, low, doorway, detail" in capsys.readouterr().out
+    assert "    shots: wide, medium, low, doorway, detail, pov\n" in capsys.readouterr().out
 
 
 def test_a_scene_gets_its_shots_camera_or_the_default(config_dir: Path) -> None:

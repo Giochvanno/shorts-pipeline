@@ -1,6 +1,7 @@
 """Step `script` on the fake LLM: output, validation and caching."""
 
 import json
+import math
 from dataclasses import replace
 
 import pytest
@@ -382,7 +383,7 @@ def test_a_missing_or_unknown_shot_is_refused(
     problems = script.check_script(saved, horror.series, saved.structure)
 
     assert [p for p in problems if "shot" in p] == [
-        f"{problem}, expected one of: wide, medium, low, doorway, detail"
+        f"{problem}, expected one of: {', '.join(horror.series.visual_bible.shots)}"
     ]
 
 
@@ -394,3 +395,50 @@ def test_a_shot_is_ignored_where_the_series_has_none(ctx: StepContext) -> None:
     saved = script.parse_script(json.dumps(data))
 
     assert script.check_script(saved, ctx.series, saved.structure) == []
+
+
+# --- one setting, words per second --------------------------------------------------------
+
+
+def test_a_series_with_one_setting_asks_for_it(horror: StepContext, fake_llm: FakeLlm) -> None:
+    script.run(horror)
+    system = fake_llm.calls[0].system
+
+    assert 'Name the one place where the whole video happens in "setting"' in system
+    assert '{"structure": "' in system and '\n "setting": "...",\n "scenes"' in system
+    assert script.load(horror.run_dir).setting
+
+
+def test_a_series_without_one_setting_is_not_asked(ctx: StepContext, fake_llm: FakeLlm) -> None:
+    script.run(ctx)
+
+    assert "setting" not in fake_llm.calls[0].system
+
+
+@pytest.mark.parametrize(
+    ("setting", "problem"),
+    [(None, 'no "setting"'), ("a road without signs", "setting: says what is absent")],
+)
+def test_a_missing_or_unusable_setting_is_refused(
+    horror: StepContext, setting: str | None, problem: str
+) -> None:
+    data = _fake_script_dict(horror)
+    data["setting"] = setting
+    saved = script.parse_script(json.dumps(data))
+
+    problems = script.check_script(saved, horror.series, saved.structure)
+
+    assert any(p.startswith(problem) for p in problems), problems
+
+
+def test_words_per_second_sets_the_length_and_the_hook(series: SeriesConfig) -> None:
+    slow = series.model_copy(
+        update={"format": series.format.model_copy(update={"words_per_second": 2.0})}
+    )
+
+    system, _ = script.build_prompts(slow, "a topic", next(iter(slow.format.structures)))
+
+    fmt = slow.format
+    words = f"{math.ceil(fmt.duration_s.min * 2)} to {math.floor(fmt.duration_s.max * 2)}"
+    assert f"- Total length: {words} spoken words" in system
+    assert script.hook_word_limit(slow) == math.floor(fmt.hook_max_s * 2) + 1

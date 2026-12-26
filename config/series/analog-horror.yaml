@@ -8,8 +8,11 @@ title: Analog Horror           # [YOURS]
 
 format:
   duration_s: { min: 20, max: 35 }
-  hook_max_s: 2             # the threat must land within the first 2 seconds
+  hook_max_s: 2.5           # the threat lands in the first seconds: five words
   scenes: { min: 7, max: 9 }  # short shots, 3-4 s each: six slow ones felt like a slideshow
+  # The slow voice and the pauses below: ~1.8 words a second, not 2.5 (video 15 said 66
+  # words in 26 s, with no room to breathe).
+  words_per_second: 1.8
   # Rotated per video so the channel never looks templated (YouTube rule).
   # [YOURS] name: how to build it (one line, it goes into the script prompt).
   structures:
@@ -37,15 +40,25 @@ script:
   rules:
     - Imply, never show gore. No blood, wounds or body horror.
     - One entity per video, described the same way every time it appears.
-    - End on a line that makes the viewer glance at something around them.
+    - Make the entity wrong in plain shapes an image model can draw - proportions (a neck
+      twice too long, legs too thin, too many joints), a human feature where it does not
+      belong (human eyes with white around the irises, a human smile, human knees), a pose
+      its kind never takes. Mood words like eerie or unnatural draw nothing.
     - Show the entity in at most half of the scenes, closer each time it appears and a
       little more wrong each time - where it waits, how it sits or stands, what it does
       that its kind never does.
+    - Until the last detail shot, never light the entity fully - it stands at the edge of
+      the light, half in darkness, a pale shape between the trees, two eyes catching the
+      light.
     - The other scenes show what it changed or left behind - an empty stair, a made bed,
       a door left open, a trace. The empty places carry the dread.
     - Keep its worst detail for one detail shot near the end.
+    - When the narration speaks to "you", show what you would see, with the pov shot.
+    - Anything that comes back (a car, a house, a road sign) is described the same way
+      each time - its make, colour and markings.
     - Indoors, describe the walls as bare and plain - posters, calendars and drawings carry
       text.
+    - End on a line that makes the viewer glance at something around them.
   extra_banned_topics: [self-harm, real crimes, real people]
 
 voice:
@@ -54,7 +67,9 @@ voice:
   voice_id: 2EiwWnXFnvU5JabPnv8n
   stability: 0.5
   similarity_boost: 0.85
-  speed: 0.95
+  speed: 0.85                 # slow and calm: 0.95 rushed video 15
+  sentence_pause_s: 0.35      # added by the render after each sentence
+  scene_pause_s: 0.8          # and before each new scene: the last picture holds in silence
 
 visual_bible:
   # [YOURS] prepended to every image prompt. Plain photo words only; lessons of video 13:
@@ -82,6 +97,10 @@ visual_bible:
     low: from low near the floor, looking up at the subject in the upper two thirds of the frame, dark floor below
     doorway: from a dark hallway through a half-open door, the dark door edge on one side, the room beyond in the upper two thirds of the frame
     detail: a close view of one detail of the subject filling the upper two thirds of the frame, everything around it falling into darkness
+    pov: eye level from exactly where the narration puts the viewer, looking straight ahead, the scene in the upper two thirds of the frame, dark below
+  # Every frame gets the script's one setting (video 15: three kinds of road markings and
+  # three kinds of cars in eight frames, as if eight places).
+  one_setting: true
   # Timestamps and tape noise are drawn later in code, never by the image model.
   extra_forbidden: [watermark, logo, timestamp, blood, gore, poster, calendar]
   max_attempts_per_scene: 3
