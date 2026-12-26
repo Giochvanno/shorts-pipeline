@@ -98,7 +98,7 @@ class Scene:
 
 
 MOTION_SYSTEM = (
-    "You direct short animated clips made from still frames for an educational video"
+    "You direct short animated clips made from still frames for a short-video"
     " channel. Each clip starts on the given frame and lasts about five seconds."
 )
 MOTION_PROMPT = """\

@@ -49,7 +49,7 @@ from pipeline.adapters.vision.base import (
 MAX_IMAGE_BYTES = 5 * 1024 * 1024
 MAX_TURNS = 3  # the answer is one StructuredOutput call; room for one retry by the CLI
 SYSTEM_PROMPT = (
-    "You review frames for an educational video channel. Look at the whole image,"
+    "You review frames for a short-video channel. Look at the whole image,"
     " corners and edges included, and answer every field exactly and strictly."
 )
 
@@ -120,7 +120,7 @@ def answer_schema() -> str:
 
 
 CLIP_INSTRUCTIONS = """\
-Review this clip for an educational video channel. Image 1 is the still the clip was made \
+Review this clip for a short-video channel. Image 1 is the still the clip was made \
 from. The next images are frames from the clip itself, in order: start, middle, end. The \
 video model was asked for:
 

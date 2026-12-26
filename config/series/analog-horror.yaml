@@ -49,16 +49,20 @@ voice:
   speed: 0.95
 
 visual_bible:
-  # [YOURS] prepended to every image prompt. Plain photo words only: "analog horror",
-  # "found footage", "security camera" made the model draw camera text (CAM 02, dates)
-  # and a giant monster nobody asked for into video 13. The dread comes from the script's
-  # one entity and from the vhs look, drawn in code.
+  # [YOURS] prepended to every image prompt. Plain photo words only; lessons of video 13:
+  # - "analog horror", "found footage", "security camera" -> camera text (CAM 02, dates)
+  #   and a giant monster nobody asked for;
+  # - "a harsh direct flash" -> off-style next to a scene's own light (lamplight, dusk)
+  #   and flash shadows read as extra objects;
+  # - "an accent of deep red" -> a red bucket or toy in scenes with nothing red (red is
+  #   for captions and the hook, drawn in code).
+  # The dread comes from the script's one entity and from the vhs look.
   style_prefix: >-
-    grainy night photograph with a harsh direct flash, deep black shadows, muted
-    desaturated colours, an ordinary quiet place, everything still
+    grainy low-light photograph, deep shadows, muted desaturated colours, an ordinary
+    quiet place, everything still
   palette: ["#0D0D0D", "#B3121B", "#D8D2C4", "#3B4A3F"]   # [YOURS] captions use it
-  colours: near-black shadows, washed-out greys and greens, a single accent of deep red
-  lighting: harsh flash at night, everything beyond it pitch black
+  colours: near-black shadows, washed-out greys, greens and browns
+  lighting: dim night light, deep shadows   # for scenes that name no light of their own
   camera: eye level from across the street or the room, the subject large in the upper two thirds of the frame, dark empty ground below  # captions sit low
   # Timestamps and tape noise are drawn later in code, never by the image model.
   extra_forbidden: [watermark, logo, timestamp, blood, gore]
