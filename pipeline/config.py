@@ -394,6 +394,20 @@ class MusicConfig(_Strict):
     fallback: Literal["none", "drone"] = "none"
 
 
+class LookConfig(_Strict):
+    """How frames look on top of the camera move (pipeline/look.py, code only, $0).
+
+    none: the frames as drawn. vhs: old tape, with its own tint, grain and on-screen text
+    in every video, glitches on the cuts and a quiet burst of static on each glitch.
+    """
+
+    style: Literal["none", "vhs"] = "none"
+    osd: bool = True  # vhs: the camcorder's label, clock and date in the top corners
+    glitches: Literal["off", "cuts", "cuts_and_random"] = "cuts_and_random"
+    # The static on a glitch sits this many dB under the voice (and ducks under it).
+    glitch_sound_below_voice_db: float = Field(default=22, ge=10, le=40)
+
+
 class AnimationConfig(_Strict):
     """PLANNED, not used by the render yet: which scenes a video model will animate.
 
@@ -416,6 +430,7 @@ class SeriesConfig(_Strict):
     captions: CaptionsConfig
     safe_zone: SafeZone
     animation: AnimationConfig = AnimationConfig()
+    look: LookConfig = LookConfig()
     music: MusicConfig
     qa: QaConfig
 

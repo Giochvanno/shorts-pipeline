@@ -13,7 +13,7 @@ import cv2
 import numpy as np
 import pytest
 
-from pipeline import music
+from pipeline import look, music
 from pipeline.adapters.images.fake import gradient_png
 from pipeline.artifacts import read_meta
 from pipeline.ass import CaptionStyle, build_ass
@@ -536,9 +536,12 @@ def _capture_render(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, object]]:
     """What the step hands to render_video (and the music file's bytes while it exists)."""
     calls: list[dict[str, object]] = []
 
-    def fake_render(*, output: Path, music: Path | None = None, **kwargs: object) -> None:
+    def fake_render(
+        *, output: Path, music: Path | None = None, sfx: Path | None = None, **kwargs: object
+    ) -> None:
         heard = music.read_bytes()[:4] if music is not None else None
-        calls.append({"music": music, "music_head": heard, **kwargs})
+        static = sfx.read_bytes()[:4] if sfx is not None else None
+        calls.append({"music": music, "music_head": heard, "sfx_head": static, **kwargs})
         output.write_bytes(b"rendered")
 
     monkeypatch.setattr(render, "render_video", fake_render)
@@ -597,7 +600,7 @@ def test_with_no_fitting_track_a_dark_series_gets_a_generated_drone(
     result = render.run(_with_series(rendered, horror))
 
     assert calls[0]["music_head"] == b"RIFF"  # a WAV made for this video
-    assert result.notes == ("music: generated drone ($0, no licence, any platform)",)
+    assert result.notes[0] == "music: generated drone ($0, no licence, any platform)"
     assert calls[0]["hook_font"] == render.font_path("Anton")
     assert calls[0]["hook_color"] == "#B3121B"
 
@@ -632,3 +635,105 @@ def test_a_broken_library_stops_the_render_with_its_reason(
 
 def _with_series(ctx: StepContext, series: SeriesConfig) -> StepContext:
     return replace(ctx, series=series)
+
+
+# --- the look and the voice ducking ---------------------------------------------------
+
+
+def test_a_vhs_series_gets_its_look_and_glitch_static(
+    rendered: StepContext, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _music_dir(tmp_path, monkeypatch)
+    calls = _capture_render(monkeypatch)
+
+    result = render.run(_with_series(rendered, load_series("analog-horror")))
+
+    assert isinstance(calls[0]["frame_filter"], look.Vhs)
+    assert calls[0]["sfx_head"] == b"RIFF"
+    assert calls[0]["sfx_db"] == 22
+    assert any(note.startswith("look: vhs") for note in result.notes)
+
+
+def test_a_series_without_a_look_renders_frames_as_drawn(
+    rendered: StepContext, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _music_dir(tmp_path, monkeypatch)
+    calls = _capture_render(monkeypatch)
+    (rendered.run_dir / render.OUTPUT).unlink()
+
+    render.run(rendered)  # fact-of-day
+
+    assert calls[0]["frame_filter"] is None
+    assert calls[0]["sfx_head"] is None
+
+
+def test_a_frame_filter_changes_every_frame(two_scenes: dict[str, Path], tmp_path: Path) -> None:
+    out = tmp_path / "out.mp4"
+    render.render_video(
+        frames=[two_scenes["a"], two_scenes["b"]],
+        scene_weights=[1, 1],
+        voice=two_scenes["voice"],
+        duration_s=4.0,
+        hook="",
+        font=two_scenes["font"],
+        output=out,
+        zone=ZONE,
+        frame_filter=lambda frame, _n: 255 - frame,
+    )
+
+    assert _near(_mean(_frame(out, 3.0)), tuple(255 - c for c in RED))
+
+
+def _tone_amplitude(media: Path, hz: int, start_s: float, end_s: float) -> float:
+    raw = subprocess.run(
+        ["ffmpeg", "-nostdin", "-v", "error", "-ss", f"{start_s}", "-to", f"{end_s}",
+         "-i", str(media), "-ac", "1", "-ar", "48000", "-f", "f32le", "-"],
+        capture_output=True, check=True,
+    ).stdout  # fmt: skip
+    samples = np.frombuffer(raw, dtype=np.float32)
+    spectrum = np.abs(np.fft.rfft(samples * np.hanning(len(samples))))
+    freqs = np.fft.rfftfreq(len(samples), 1 / 48000)
+    return float(spectrum[np.abs(freqs - hz) < 15].max())
+
+
+def test_music_ducks_while_the_voice_speaks(two_scenes: dict[str, Path], tmp_path: Path) -> None:
+    """Voice at 330 Hz for a second, silent for a second; music a steady 1 kHz."""
+    voice = tmp_path / "speech.wav"
+    subprocess.run(
+        ["ffmpeg", "-nostdin", "-v", "error", "-y", "-f", "lavfi", "-i", "sine=f=330:d=4",
+         "-af", "volume='if(lt(mod(t,2),1),1,0)':eval=frame", str(voice)],
+        check=True,
+    )  # fmt: skip
+    music = _tone(tmp_path / "music.wav", 4.0, gaps=False, hz=1000)
+    video = _render(two_scenes, tmp_path / "out.mp4", voice=voice, music=music)
+
+    speaking = _tone_amplitude(video, 1000, 2.3, 2.9)
+    pause = _tone_amplitude(video, 1000, 1.6, 1.95)
+
+    assert 20 * np.log10(pause / speaking) > 6  # the music steps back for the voice
+
+
+def test_glitch_static_sits_well_under_the_voice(
+    two_scenes: dict[str, Path], tmp_path: Path
+) -> None:
+    silent = _tone(tmp_path / "voice.wav", 4.0, gaps=True, volume=0.0)
+    static = music.write_wav(
+        look.glitch_sound([(30, 37), (80, 86)], 30, 120, seed=1), tmp_path / "static.wav"
+    )
+    out = tmp_path / "out.mp4"
+    render.render_video(
+        frames=[two_scenes["a"], two_scenes["b"]],
+        scene_weights=[1, 1],
+        voice=silent,
+        duration_s=4.0,
+        hook="",
+        font=two_scenes["font"],
+        output=out,
+        zone=ZONE,
+        sfx=static,
+        sfx_db=22,
+    )
+    level = measure_loudness(out)
+
+    assert level is not None  # the static alone: the voice is silent
+    assert level.integrated_lufs == pytest.approx(render.LOUDNESS_LUFS - 22, abs=1.5)
