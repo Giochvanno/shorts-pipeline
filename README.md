@@ -4,7 +4,8 @@
 
 An AI pipeline that turns an idea into a ready-to-publish YouTube Short.
 
-- **Built:** script → voice → visuals → captions → render (camera motion, loudness, music).
+- **Built:** script → voice → visuals → captions → render (camera motion, looks such as
+  VHS, loudness, music that ducks under the voice).
 - **Planned:** animated scenes (the video adapter and the parallax are built and tested, the
   render does not call them yet), QA, human approval, upload. Until then a person watches
   the video and uploads it.
@@ -117,6 +118,9 @@ pipeline/            core library
                      smooth; the render pipes these frames into FFmpeg ($0)
   music.py           music under the voice: a library track sharing the series mood, or a
                      drone generated here ($0, any platform) for dark series
+  look.py            looks on top of the camera move: vhs (tint, tape softness, colour bleed,
+                     scan lines, grain, tracking band, glitches on cuts with quiet static,
+                     camcorder text); every video draws its own settings from its seed
   adapters/          ports + fakes (llm, tts, images, vision, video, notify) + chaos wrappers
                      http.py: stdlib HTTP behind a swappable transport (fake in tests)
                      llm/claude_cli.py: Claude via `claude -p` on the subscription

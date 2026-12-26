@@ -20,7 +20,7 @@ plain relative names: no Windows path escaping ("C\\:/...") anywhere.
 import shutil
 import tempfile
 import textwrap
-from collections.abc import Iterator, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from itertools import pairwise
 from pathlib import Path
 from typing import Literal
@@ -37,6 +37,14 @@ from pipeline.artifacts import (
 )
 from pipeline.ass import CaptionStyle, build_ass
 from pipeline.config import SafeZone
+from pipeline.look import (
+    LOOK_VERSION,
+    Vhs,
+    glitch_sound,
+    glitch_windows,
+    vhs_settings,
+    video_seed,
+)
 from pipeline.media import (
     MediaError,
     check_image,
@@ -66,7 +74,9 @@ FONTS_DIR = Path(__file__).resolve().parents[2] / "assets" / "fonts"
 WIDTH, HEIGHT, FPS = 1080, 1920, 30
 CRF = 20  # visually clean, reasonable size
 # Bump when the filter graph changes, so cached videos are rebuilt.
-RENDER_VERSION = 4
+RENDER_VERSION = 5
+
+FrameFilter = Callable[[motion.Image, int], motion.Image]  # (frame, frame number) -> frame
 
 LOUDNESS_LUFS = -14.0  # what YouTube plays at: louder uploads are turned down to it
 PEAK_LIMIT = 0.84  # the limiter's ceiling, about -1.5 dBFS: headroom for AAC
@@ -167,20 +177,38 @@ def gain_db(measured_lufs: float | None, target_lufs: float) -> float:
     return max(-MAX_GAIN_DB, min(MAX_GAIN_DB, target_lufs - measured_lufs))
 
 
+# Music and glitch static duck further while the voice speaks: about 10 dB at speech level,
+# back up in the pauses. The voice always stays on top, whatever a track does.
+DUCK = "sidechaincompress=threshold=0.03:ratio=6:attack=15:release=350"
+
+
 def _audio_filters(
-    voice_input: int, music_input: int | None, *, voice_gain_db: float, music_gain_db: float
+    voice_input: int, beds: Sequence[tuple[int, float]], *, voice_gain_db: float
 ) -> list[str]:
+    """`beds`: (input, gain dB) of what plays under the voice (music, glitch static)."""
     stereo = "aformat=sample_rates=48000:channel_layouts=stereo"
     limiter = f"alimiter=limit={PEAK_LIMIT}:level=false"
     voice = f"[{voice_input}:a]{stereo},volume={voice_gain_db:.2f}dB"
-    if music_input is None:
+    if not beds:
         return [f"{voice},{limiter}[aout]"]
-    return [
-        f"{voice}[voice]",
-        f"[{music_input}:a]{stereo},volume={music_gain_db:.2f}dB[music]",
-        "[voice][music]amix=inputs=2:duration=first:dropout_transition=0:normalize=0,"
-        f"{limiter}[aout]",
-    ]
+    graph = [f"{voice},asplit=2[voice][key]"]
+    labels = []
+    for k, (index, gain) in enumerate(beds):
+        graph.append(f"[{index}:a]{stereo},volume={gain:.2f}dB[bed{k}]")
+        labels.append(f"[bed{k}]")
+    bed = labels[0]
+    if len(labels) > 1:
+        graph.append(
+            f"{''.join(labels)}amix=inputs={len(labels)}:duration=longest"
+            ":dropout_transition=0:normalize=0[beds]"
+        )
+        bed = "[beds]"
+    graph.append(f"{bed}[key]{DUCK}[ducked]")
+    graph.append(
+        "[voice][ducked]amix=inputs=2:duration=first:dropout_transition=0:normalize=0,"
+        f"{limiter}[aout]"
+    )
+    return graph
 
 
 def render_video(
@@ -199,11 +227,15 @@ def render_video(
     subtitles: str | None = None,
     hook_font: Path | None = None,
     hook_color: str = "#FFFFFF",
+    frame_filter: FrameFilter | None = None,
+    sfx: Path | None = None,
+    sfx_db: float = 22.0,
 ) -> None:
     """Pure FFmpeg assembly; knows nothing about steps or caching.
 
     `subtitles` is the text of an ASS file (see pipeline/ass.py). The hook is drawn in
-    `hook_font` (the captions font when None) and `hook_color`.
+    `hook_font` (the captions font when None) and `hook_color`. `frame_filter` changes
+    each moving frame (a look); `sfx` plays `sfx_db` under the voice (glitch static).
     """
     if subtitles is not None and not has_filter("ass"):
         raise MediaError(
@@ -220,15 +252,20 @@ def render_video(
     music_gain = -duck_db  # an unmeasurable track keeps its own level, ducked
     if music is not None and (music_level := measure_loudness(music)) is not None:
         music_gain = gain_db(music_level.integrated_lufs, LOUDNESS_LUFS - duck_db)
+    sfx_level = measure_loudness(sfx) if sfx is not None else None  # None: nothing to hear
 
     args = ["-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{WIDTH}x{HEIGHT}"]
     args += ["-framerate", str(FPS), "-i", "-"]
     voice_input = 1
     args += ["-i", str(voice.resolve())]
-    music_input: int | None = None
+    beds: list[tuple[int, float]] = []
     if music is not None:
-        music_input = voice_input + 1
+        beds.append((voice_input + 1 + len(beds), music_gain))
         args += ["-stream_loop", "-1", "-i", str(music.resolve())]
+    if sfx is not None and sfx_level is not None:
+        sfx_gain = gain_db(sfx_level.integrated_lufs, LOUDNESS_LUFS - sfx_db)
+        beds.append((voice_input + 1 + len(beds), sfx_gain))
+        args += ["-i", str(sfx.resolve())]
 
     graph = _video_filters(
         hook_lines,
@@ -238,9 +275,7 @@ def render_video(
         place=hook_at,
         hook_color=hook_color,
     )
-    graph += _audio_filters(
-        voice_input, music_input, voice_gain_db=voice_gain, music_gain_db=music_gain
-    )
+    graph += _audio_filters(voice_input, beds, voice_gain_db=voice_gain)
     tmp = output.with_name(output.stem + ".tmp" + output.suffix)  # FFmpeg needs the .mp4 suffix
     args += [
         "-filter_complex", ";".join(graph),
@@ -270,7 +305,7 @@ def render_video(
                 args,
                 cwd=scratch,
                 timeout_s=max(120.0, 8 * duration_s),
-                feed=_moving_frames(stills, counts),
+                feed=_moving_frames(stills, counts, frame_filter),
             )
         except MediaError:
             tmp.unlink(missing_ok=True)
@@ -278,11 +313,15 @@ def render_video(
     tmp.replace(output)
 
 
-def _moving_frames(stills: Sequence[motion.Image], counts: Sequence[int]) -> Iterator[memoryview]:
+def _moving_frames(
+    stills: Sequence[motion.Image], counts: Sequence[int], frame_filter: FrameFilter | None
+) -> Iterator[memoryview]:
     """Every frame of the video in order, one at a time (never all in memory)."""
+    n = 0
     for scene, (still, count) in enumerate(zip(stills, counts, strict=True)):
         for frame in motion.scene_frames(still, motion.move_for(scene), count, WIDTH, HEIGHT):
-            yield memoryview(frame)
+            yield memoryview(frame_filter(frame, n) if frame_filter else frame)
+            n += 1
 
 
 def run(ctx: StepContext) -> StepResult:
@@ -335,6 +374,7 @@ def run(ctx: StepContext) -> StepResult:
             "motion": [motion.ZOOM, motion.SIDE_DRIFT, motion.UP_DRIFT],
             "hook_style": [file_hash(hook_font) if hook_font else None, hook_color],
             "music": _music_key(ctx, track, duration),
+            "look": _look_key(ctx),
         }
     )
     if is_cached(output, key):
@@ -343,6 +383,8 @@ def run(ctx: StepContext) -> StepResult:
     invalidate(output)
     with tempfile.TemporaryDirectory(prefix="music_") as music_dir:
         music, note = _music_file(ctx, track, duration, Path(music_dir))
+        counts = frame_counts(weights, duration)
+        frame_filter, sfx, look_note = _look(ctx, counts, Path(music_dir))
         try:
             for frame in frames:
                 check_image(frame)
@@ -361,6 +403,9 @@ def run(ctx: StepContext) -> StepResult:
                 subtitles=subtitles,
                 hook_font=hook_font,
                 hook_color=hook_color,
+                frame_filter=frame_filter,
+                sfx=sfx,
+                sfx_db=ctx.series.look.glitch_sound_below_voice_db,
             )
         except MediaError as e:
             # FFmpeg errors are deterministic for the same inputs: retrying will not help.
@@ -377,10 +422,47 @@ def run(ctx: StepContext) -> StepResult:
             "scenes": len(scenes),
             "hook_at": place,
             "music": note,
+            "look": look_note,
             "cost_usd": 0.0,
         },
     )
-    return StepResult(outputs=(output,), cost_usd=0.0, cached=False, notes=(note,))
+    notes = (note,) if look_note is None else (note, look_note)
+    return StepResult(outputs=(output,), cost_usd=0.0, cached=False, notes=notes)
+
+
+def _look_key(ctx: StepContext) -> object:
+    look = ctx.series.look
+    if look.style == "none":
+        return None
+    return [LOOK_VERSION, look.model_dump(), video_seed(ctx.series.id, ctx.video_id)]
+
+
+def _look(
+    ctx: StepContext, counts: Sequence[int], scratch: Path
+) -> tuple[FrameFilter | None, Path | None, str | None]:
+    """The frame filter, the glitch static file and the line describing them."""
+    look = ctx.series.look
+    if look.style == "none":
+        return None, None, None
+    seed = video_seed(ctx.series.id, ctx.video_id)
+    settings = vhs_settings(seed, HEIGHT)
+    windows = glitch_windows(counts, FPS, seed, look.glitches)
+    vhs = Vhs(
+        settings,
+        width=WIDTH,
+        height=HEIGHT,
+        fps=FPS,
+        zone=ctx.series.safe_zone,
+        windows=windows,
+        seed=seed,
+        osd=look.osd,
+        osd_from_frame=counts[0],  # after the hook, which may sit up top
+    )
+    sfx = None
+    if windows:
+        sfx = write_wav(glitch_sound(windows, FPS, sum(counts), seed), scratch / "glitch.wav")
+    osd = f", {settings.label} {settings.date}" if look.osd else ""
+    return vhs, sfx, f"look: vhs{osd}, {len(windows)} glitches"
 
 
 def _library_track(ctx: StepContext) -> Track | None:

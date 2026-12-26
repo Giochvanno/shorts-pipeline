@@ -81,6 +81,14 @@ safe_zone:
 animation:
   mode: hook_only
 
+# Old tape on top of every frame (code only, $0): each video gets its own tint, grain,
+# label, date and glitches; a quiet burst of static on each glitch.
+look:
+  style: vhs
+  osd: true                         # PLAY/REC, clock and date in the top corners
+  glitches: cuts_and_random         # off | cuts | cuts_and_random
+  glitch_sound_below_voice_db: 22   # the static stays well under the voice
+
 music:
   moods: [dark, ambient, tense]   # a track in assets/music must share one
   duck_below_voice_db: 18
