@@ -9,7 +9,7 @@ title: Analog Horror           # [YOURS]
 format:
   duration_s: { min: 20, max: 35 }
   hook_max_s: 2             # the threat must land within the first 2 seconds
-  scenes: { min: 5, max: 7 }
+  scenes: { min: 7, max: 9 }  # short shots, 3-4 s each: six slow ones felt like a slideshow
   # Rotated per video so the channel never looks templated (YouTube rule).
   # [YOURS] name: how to build it (one line, it goes into the script prompt).
   structures:
@@ -38,6 +38,14 @@ script:
     - Imply, never show gore. No blood, wounds or body horror.
     - One entity per video, described the same way every time it appears.
     - End on a line that makes the viewer glance at something around them.
+    - Show the entity in at most half of the scenes, closer each time it appears and a
+      little more wrong each time - where it waits, how it sits or stands, what it does
+      that its kind never does.
+    - The other scenes show what it changed or left behind - an empty stair, a made bed,
+      a door left open, a trace. The empty places carry the dread.
+    - Keep its worst detail for one detail shot near the end.
+    - Indoors, describe the walls as bare and plain - posters, calendars and drawings carry
+      text.
   extra_banned_topics: [self-harm, real crimes, real people]
 
 voice:
@@ -56,7 +64,10 @@ visual_bible:
   #   and flash shadows read as extra objects;
   # - "an accent of deep red" -> a red bucket or toy in scenes with nothing red (red is
   #   for captions and the hook, drawn in code).
-  # The dread comes from the script's one entity and from the vhs look.
+  # Lessons of video 14: one camera line for every frame drew six alike frames (the
+  # entity centred, looking at the viewer), and the entity in every frame read as a pet
+  # photo album. Shots below and the script rules above fix both; text on posters and
+  # calendars in a child's room turned down three frames.
   style_prefix: >-
     grainy low-light photograph, deep shadows, muted desaturated colours, an ordinary
     quiet place, everything still
@@ -64,8 +75,15 @@ visual_bible:
   colours: near-black shadows, washed-out greys, greens and browns
   lighting: dim night light, deep shadows   # for scenes that name no light of their own
   camera: eye level from across the street or the room, the subject large in the upper two thirds of the frame, dark empty ground below  # captions sit low
+  # [YOURS] the script picks one per scene. Each keeps the lower third dark for captions.
+  shots:
+    wide: eye level from far across the room or the street, the whole place in view, the subject small in the upper half of the frame, dark empty ground below
+    medium: eye level from a few metres away, the subject large in the upper two thirds of the frame, dark empty ground below
+    low: from low near the floor, looking up at the subject in the upper two thirds of the frame, dark floor below
+    doorway: from a dark hallway through a half-open door, the dark door edge on one side, the room beyond in the upper two thirds of the frame
+    detail: a close view of one detail of the subject filling the upper two thirds of the frame, everything around it falling into darkness
   # Timestamps and tape noise are drawn later in code, never by the image model.
-  extra_forbidden: [watermark, logo, timestamp, blood, gore]
+  extra_forbidden: [watermark, logo, timestamp, blood, gore, poster, calendar]
   max_attempts_per_scene: 3
 
 captions:

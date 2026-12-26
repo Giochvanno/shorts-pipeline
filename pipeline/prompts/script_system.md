@@ -28,7 +28,7 @@ Visual descriptions (one per scene)
 - Give each scene its light in "lighting", a few words that fit the moment the narration
   describes (for example "warm low dusk sun", "cool moonlight at night", "soft window light").
   Keep light words out of "visual": the image prompt adds "lighting" on its own.
-
+${shots}
 Motion
 - Scene 1 is animated by a video model. Mark with "is_key": true at most $max_key scenes
   after it where motion tells the most: something that moves, flows, grows, falls or
@@ -36,5 +36,5 @@ Motion
 
 Answer with JSON only, no prose and no code fences:
 {"structure": "$structure",
- "scenes": [{"narration": "...", "visual": "...", "lighting": "...", "is_key": false}],
+ "scenes": [{"narration": "...", "visual": "...", "lighting": "...", ${shot_field}"is_key": false}],
  "sources": ["..."]}

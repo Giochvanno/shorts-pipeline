@@ -610,7 +610,7 @@ def compare(
         bible = bible.model_copy(update={"colours": colours})
     lights = [relit.get(n) or scene.lighting for n, scene in enumerate(scenes, start=1)]
     prompts = [
-        visuals.build_image_prompt(bible, scene.visual, light)
+        visuals.build_image_prompt(bible, scene.visual, light, scene.shot)
         for scene, light in zip(scenes, lights, strict=True)
     ]
     seed = visuals.video_seed(video.id, 0)

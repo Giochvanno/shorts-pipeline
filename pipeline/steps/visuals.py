@@ -67,9 +67,12 @@ def looks_like_image(data: bytes, fmt: str) -> bool:
     return len(data) >= _MIN_BYTES and data.startswith(_SIGNATURES.get(fmt, (b"\x00\xff",)))
 
 
-def build_image_prompt(bible: VisualBible, scene_visual: str, lighting: str | None = None) -> str:
+def build_image_prompt(
+    bible: VisualBible, scene_visual: str, lighting: str | None = None, shot: str | None = None
+) -> str:
     """Style + the scene + its light (the bible's default if the scene names none) + camera
-    + colours (in words when the bible has them: hex codes are text to an image model)."""
+    (its shot's, if the series has shots) + colours (in words when the bible has them: hex
+    codes are text to an image model)."""
     colours = (
         f"colours: {bible.colours.strip()}"
         if bible.colours
@@ -79,7 +82,7 @@ def build_image_prompt(bible: VisualBible, scene_visual: str, lighting: str | No
         bible.style_prefix.strip().rstrip("."),
         scene_visual.strip().rstrip("."),
         f"lighting: {(lighting or bible.lighting).strip()}",
-        f"camera: {bible.camera}",
+        f"camera: {bible.camera_for(shot)}",
         colours,
     ]
     return ". ".join(parts) + "."
@@ -103,9 +106,15 @@ class _Drawn:
     paid_usd: float  # every frame drawn for this scene in this run, rejected ones too
 
 
-def review_text(bible: VisualBible, scene_visual: str, lighting: str | None) -> str:
-    """What the reviewer compares the frame with: the scene and its light."""
-    return f"{scene_visual.strip().rstrip('.')}. Light: {(lighting or bible.lighting).strip()}"
+def review_text(
+    bible: VisualBible, scene_visual: str, lighting: str | None, shot: str | None = None
+) -> str:
+    """What the reviewer compares the frame with: the scene and its light, and the view of
+    its shot if it has one (a door frame or a far-off subject is then asked for)."""
+    text = f"{scene_visual.strip().rstrip('.')}. Light: {(lighting or bible.lighting).strip()}"
+    if shot and shot in bible.shots:
+        text += f". View: {bible.shots[shot]}"
+    return text
 
 
 def _review(ctx: StepContext, scene: str, image: bytes) -> FrameVerdict | None:
@@ -295,8 +304,8 @@ def run(ctx: StepContext) -> StepResult:
     called = False
 
     for index, scene in enumerate(scenes):
-        prompt = build_image_prompt(bible, scene.visual, scene.lighting)
-        review = review_text(bible, scene.visual, scene.lighting)
+        prompt = build_image_prompt(bible, scene.visual, scene.lighting, scene.shot)
+        review = review_text(bible, scene.visual, scene.lighting, scene.shot)
         key = input_hash(
             {
                 "step": "visuals",

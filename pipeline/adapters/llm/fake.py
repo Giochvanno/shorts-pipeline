@@ -6,6 +6,7 @@ Chaos options (random failures, latency, garbage) are added with the runner.
 
 import hashlib
 import json
+import re
 from collections.abc import Callable, Mapping
 
 from pipeline.adapters.llm.base import LlmRequest, LlmResponse
@@ -16,6 +17,13 @@ Responder = Callable[[LlmRequest], str]
 def _pick(options: list[str], seed: str) -> str:
     digest = int(hashlib.sha256(seed.encode()).hexdigest(), 16)
     return options[digest % len(options)]
+
+
+# Read from the script prompt, as the real model reads them: the scene count asked for and
+# the series' shots (pipeline/prompts/script_system.md).
+_SCENE_RANGE = re.compile(r"^- (\d+) to \d+ scenes\.", re.MULTILINE)
+_SHOT = re.compile(r"^    - ([a-z][a-z0-9_-]*): ", re.MULTILINE)
+_SHORT_SCENE = ("It is still out there.", "a long empty corridor at night")
 
 
 def fake_script(request: LlmRequest) -> str:
@@ -45,6 +53,10 @@ def fake_script(request: LlmRequest) -> str:
             f"wide view of {place} at dusk",
         ),
     ]
+    wanted = _SCENE_RANGE.search(request.system)
+    while wanted and len(scenes) < int(wanted.group(1)):
+        scenes.insert(-1, _SHORT_SCENE)  # a few words each: the length stays in range
+    shots = _SHOT.findall(request.system)
     return json.dumps(
         {
             "structure": structure,
@@ -53,6 +65,7 @@ def fake_script(request: LlmRequest) -> str:
                     "narration": n,
                     "visual": v,
                     "lighting": "soft morning light",
+                    **({"shot": shots[i % len(shots)]} if shots else {}),
                     "is_key": i in (3, 4),  # the street and the rain: things that move
                 }
                 for i, (n, v) in enumerate(scenes)

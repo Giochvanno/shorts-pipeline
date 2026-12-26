@@ -127,6 +127,8 @@ def check_config(config_dir: Path) -> int:
             for font in filter(None, (series.captions.font, series.captions.hook_font)):
                 render_step.font_path(font)  # a missing font fails here, not mid-render
             print(f"ok  series/{series_id}.yaml  ({series.title})")
+            if series.visual_bible.shots:
+                print(f"    shots: {', '.join(series.visual_bible.shots)}")
             # Honest about settings that do nothing yet.
             mode = series.animation.mode
             print(f"    planned: animation.mode={mode} (the render does not use it yet)")

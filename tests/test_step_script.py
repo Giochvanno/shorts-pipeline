@@ -62,8 +62,12 @@ def _llm_answering(text: str) -> FakeLlm:
 
 def _fake_script_dict(ctx: StepContext) -> dict[str, object]:
     structure = script.choose_structure(ctx.series, ctx.video_id)
+    system, prompt = script.build_prompts(ctx.series, ctx.topic, structure)
     request = LlmRequest(
-        task="script", system="", prompt="", tags={"topic": ctx.topic, "structure": structure}
+        task="script",
+        system=system,
+        prompt=prompt,
+        tags={"topic": ctx.topic, "structure": structure},
     )
     data: dict[str, object] = json.loads(fake_script(request))
     return data
@@ -126,7 +130,7 @@ def test_long_hook_is_rejected(ctx: StepContext) -> None:
         ("a wombat drawn without labels", "says what is absent ('without')"),
         ("a jar, not a bottle", "says what is absent ('not')"),
         ("a botanist holding a leaf in her hands", "mentions 'hands'"),
-        ("a close-up faces study", "mentions 'close-up faces'"),
+        ("a close-up human faces study", "mentions 'close-up human faces'"),
         ("a scroll covered in letters", "mentions 'letters'"),
         ("a shop sign with a logo", "mentions 'logo'"),  # series extra_forbidden
     ],
@@ -334,3 +338,59 @@ def test_sources_are_required_for_facts_only(ctx: StepContext, horror: StepConte
 
     assert any("no sources" in p for p in script.check_script(facts, ctx.series, facts.structure))
     assert script.check_script(fiction, horror.series, fiction.structure) == []
+
+
+# --- shots ------------------------------------------------------------------------------
+
+
+def test_a_series_with_shots_asks_for_one_per_scene(horror: StepContext, fake_llm: FakeLlm) -> None:
+    script.run(horror)
+    system = fake_llm.calls[0].system
+
+    for name, camera in horror.series.visual_bible.shots.items():
+        assert f"    - {name}: {camera}\n" in system
+    assert '"lighting": "...", "shot": "...", "is_key": false' in system
+    saved = script.load(horror.run_dir)
+    assert {scene.shot for scene in saved.scenes} <= set(horror.series.visual_bible.shots)
+
+
+def test_a_series_without_shots_gets_the_prompt_it_always_had(
+    ctx: StepContext, fake_llm: FakeLlm
+) -> None:
+    """Same prompt, same cache key: fact-of-day scripts are not redone for shots."""
+    script.run(ctx)
+    system = fake_llm.calls[0].system
+
+    assert "shot" not in system
+    assert "on its own.\n\nMotion\n" in system
+    assert '"lighting": "...", "is_key": false}]' in system
+
+
+@pytest.mark.parametrize(
+    ("shot", "problem"),
+    [(None, "scene 2 shot is None"), ("drone", "scene 2 shot is 'drone'")],
+)
+def test_a_missing_or_unknown_shot_is_refused(
+    horror: StepContext, shot: str | None, problem: str
+) -> None:
+    data = _fake_script_dict(horror)
+    scenes = data["scenes"]
+    assert isinstance(scenes, list)
+    scenes[1]["shot"] = shot
+    saved = script.parse_script(json.dumps(data))
+
+    problems = script.check_script(saved, horror.series, saved.structure)
+
+    assert [p for p in problems if "shot" in p] == [
+        f"{problem}, expected one of: wide, medium, low, doorway, detail"
+    ]
+
+
+def test_a_shot_is_ignored_where_the_series_has_none(ctx: StepContext) -> None:
+    data = _fake_script_dict(ctx)
+    scenes = data["scenes"]
+    assert isinstance(scenes, list)
+    scenes[1]["shot"] = "wide"
+    saved = script.parse_script(json.dumps(data))
+
+    assert script.check_script(saved, ctx.series, saved.structure) == []
