@@ -63,7 +63,9 @@ Fill every field:
 - subject_seen: the main subject you see, in a few plain words.
 - right_subject: true only if it is recognisably the subject the scene asks for. An animal \
 must look like that species, not a similar one; a shape the scene names (a cube, a spiral) \
-must have that shape.
+must have that shape. It must be seen directly, where the scene puts it: a room seen only \
+through a window from outside, or a subject shown only on a screen or in a picture, is not \
+the subject unless the scene asks for that.
 - extra_seen: an eye-catching object the scene does not mention, one a viewer would notice \
 as a thing of its own, such as a second animal or a brightly lit landscape. Dim or blurred \
 shapes in the background do not count, nor do details that belong to the setting the scene \

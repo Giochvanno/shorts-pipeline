@@ -16,7 +16,7 @@ import pytest
 from pipeline import look, music
 from pipeline.adapters.images.fake import gradient_png
 from pipeline.artifacts import read_meta
-from pipeline.ass import CaptionStyle, build_ass
+from pipeline.ass import LINGER_S, CaptionStyle, build_ass
 from pipeline.config import SafeZone, SeriesConfig, load_series
 from pipeline.media import MediaError, measure_loudness, probe
 from pipeline.steps import captions, render, script, visuals, voice
@@ -790,7 +790,10 @@ def test_a_series_with_pauses_slows_the_voice_and_moves_the_captions(
     assert heard[0]["voice_s"] == pytest.approx(spoken_s + added, abs=0.05)
     last_caption = re.findall(r"Dialogue: \d+,([\d:.]+),([\d:.]+)", str(heard[0]["subtitles"]))[-1]
     h, m, s = last_caption[1].split(":")
-    assert float(h) * 3600 + float(m) * 60 + float(s) > spoken_s  # moved past the spoken end
+    caption_end = float(h) * 3600 + float(m) * 60 + float(s)
+    assert caption_end > spoken_s  # moved past the spoken end
+    hold = float(str(heard[0]["duration_s"])) - caption_end
+    assert hold >= horror.voice.end_pause_s - LINGER_S - 0.01  # the last frame, no caption
     assert result.cost_usd == 0
 
 
@@ -803,3 +806,12 @@ def test_a_paced_video_runs_as_long_as_its_paced_voice(rendered: StepContext) ->
     assert meta is not None
     expected = voice.duration_s(rendered.run_dir) + float(meta["pauses_s"])
     assert probe(rendered.run_dir / render.OUTPUT).duration_s == pytest.approx(expected, abs=0.07)
+
+
+def test_the_limiter_works_between_samples() -> None:
+    graph = ";".join(render._audio_filters(1, [(2, -18.0)], voice_gain_db=0.0))
+
+    assert (
+        f"aresample={render.OVERSAMPLE_HZ},alimiter=limit={render.PEAK_LIMIT}:level=false,"
+        "aresample=48000[aout]"
+    ) in graph

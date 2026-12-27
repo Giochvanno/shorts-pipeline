@@ -98,15 +98,16 @@ def total_s(found: Sequence[Pause]) -> float:
     return sum(p.length_s for p in found)
 
 
-def pace_voice(voice: Path, found: Sequence[Pause], output: Path) -> Path:
-    """The voice with silence inserted at each pause, as a mono 16-bit WAV."""
+def pace_voice(voice: Path, found: Sequence[Pause], output: Path, *, tail_s: float = 0.0) -> Path:
+    """The voice with silence inserted at each pause and `tail_s` of it after the end (the
+    last frame holds while the last line lands), as a mono 16-bit WAV."""
     pcm = np.frombuffer(decode_pcm16(voice, sample_rate=SAMPLE_RATE), dtype="<i2")
     pieces, cursor = [], 0
     for pause in sorted(found, key=lambda p: p.at_s):
         cut = min(round(pause.at_s * SAMPLE_RATE), len(pcm))
         pieces += [pcm[cursor:cut], np.zeros(round(pause.length_s * SAMPLE_RATE), dtype="<i2")]
         cursor = max(cursor, cut)
-    pieces.append(pcm[cursor:])
+    pieces += [pcm[cursor:], np.zeros(round(tail_s * SAMPLE_RATE), dtype="<i2")]
     with wave.open(str(output), "wb") as out:
         out.setnchannels(1)
         out.setsampwidth(2)

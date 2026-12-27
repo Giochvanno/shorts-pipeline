@@ -83,7 +83,11 @@ RENDER_VERSION = 6
 FrameFilter = Callable[[motion.Image, int], motion.Image]  # (frame, frame number) -> frame
 
 LOUDNESS_LUFS = -14.0  # what YouTube plays at: louder uploads are turned down to it
-PEAK_LIMIT = 0.84  # the limiter's ceiling, about -1.5 dBFS: headroom for AAC
+# The limiter's ceiling, about -2 dBFS, applied at 4x the sample rate so it also catches
+# the peaks between samples: video 16 measured +0.8 dB true peak after AAC with a plain
+# -1.5 dBFS limiter. Now about -1 dB true peak or below once encoded.
+PEAK_LIMIT = 0.79
+OVERSAMPLE_HZ = 192_000
 MAX_GAIN_DB = 30.0  # never amplify a near-silent take into a wall of noise
 
 CAPTION_FONT_SIZE = 96  # readable on a phone; three words still fit one line
@@ -191,7 +195,7 @@ def _audio_filters(
 ) -> list[str]:
     """`beds`: (input, gain dB) of what plays under the voice (music, glitch static)."""
     stereo = "aformat=sample_rates=48000:channel_layouts=stereo"
-    limiter = f"alimiter=limit={PEAK_LIMIT}:level=false"
+    limiter = f"aresample={OVERSAMPLE_HZ},alimiter=limit={PEAK_LIMIT}:level=false,aresample=48000"
     voice = f"[{voice_input}:a]{stereo},volume={voice_gain_db:.2f}dB"
     if not beds:
         return [f"{voice},{limiter}[aout]"]
@@ -353,7 +357,8 @@ def run(ctx: StepContext) -> StepResult:
         scene_s=voice_cfg.scene_pause_s,
     )
     words, chunks = pacing.paced_words(words, pauses), pacing.paced_chunks(chunks, pauses)
-    duration = spoken_s + pacing.total_s(pauses)
+    tail_s = voice_cfg.end_pause_s
+    duration = spoken_s + pacing.total_s(pauses) + tail_s
     counts = pacing.scene_counts(words, scene_words, duration, FPS) or frame_counts(
         weights, duration
     )
@@ -384,7 +389,7 @@ def run(ctx: StepContext) -> StepResult:
             "version": RENDER_VERSION,
             "frames": [file_hash(f) for f in frames],
             "voice": file_hash(spoken),
-            "pauses": [PACING_VERSION, [[p.at_s, p.length_s] for p in pauses]],
+            "pauses": [PACING_VERSION, [[p.at_s, p.length_s] for p in pauses], tail_s],
             "font": file_hash(font),
             "weights": weights,
             "counts": counts,
@@ -393,7 +398,7 @@ def run(ctx: StepContext) -> StepResult:
             "zone": zone.model_dump(),
             "subtitles": subtitles,  # holds every caption time, word and style value
             "duration_s": duration,
-            "settings": [WIDTH, HEIGHT, FPS, CRF, LOUDNESS_LUFS, PEAK_LIMIT],
+            "settings": [WIDTH, HEIGHT, FPS, CRF, LOUDNESS_LUFS, PEAK_LIMIT, OVERSAMPLE_HZ],
             "motion": [motion.ZOOM, motion.SIDE_DRIFT, motion.UP_DRIFT],
             "hook_style": [file_hash(hook_font) if hook_font else None, hook_color],
             "music": _music_key(ctx, track, duration),
@@ -406,8 +411,8 @@ def run(ctx: StepContext) -> StepResult:
     invalidate(output)
     with tempfile.TemporaryDirectory(prefix="music_") as music_dir:
         voice = (
-            pacing.pace_voice(spoken, pauses, Path(music_dir) / "voice_paced.wav")
-            if pauses
+            pacing.pace_voice(spoken, pauses, Path(music_dir) / "voice_paced.wav", tail_s=tail_s)
+            if pauses or tail_s
             else spoken
         )
         music, note = _music_file(ctx, track, duration, Path(music_dir))
@@ -447,7 +452,7 @@ def run(ctx: StepContext) -> StepResult:
             "height": HEIGHT,
             "fps": FPS,
             "duration_s": round(sum(counts) / FPS, 3),
-            "pauses_s": round(pacing.total_s(pauses), 2),
+            "pauses_s": round(pacing.total_s(pauses) + tail_s, 2),
             "scenes": len(scenes),
             "hook_at": place,
             "music": note,

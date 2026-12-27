@@ -10,6 +10,8 @@ On your subscription, no money. The heavy model from config, as the pipeline wil
    scored by eye (a signature, a signature plus an extra animal, blood-like patches,
    a clean wombat). Printed side by side with the eye scores and saved to
    runs/10/compare/claude_review.json: how far the automatic check can be trusted.
+4. If videos 12 and 16 are on disk: an extra object and a room drawn from outside are
+   turned down for their own reasons, while the frames kept from those videos pass.
 """
 
 import json
@@ -46,6 +48,7 @@ FIELDS = (
 REPO = Path(__file__).resolve().parents[2]
 COMPARE = REPO / "runs" / "10" / "compare"
 RUN_12 = REPO / "runs" / "12"
+RUN_16 = REPO / "runs" / "16"
 # (folder, scene index, what the eye saw in the first comparison)
 SCORED = [
     ("fal-ai__flux__dev", 5, "text: signature bottom left"),
@@ -163,3 +166,25 @@ def test_an_extra_object_is_its_own_reason(reviewer: ClaudeCliReviewer) -> None:
     assert verdicts["moon surface added"].right_subject  # Earth, Sun, orbit: all there
     assert "extra_object" in verdicts["moon surface added"].reasons()
     assert verdicts["as asked"].accepted
+
+
+def test_a_room_seen_from_outside_is_the_wrong_subject(reviewer: ClaudeCliReviewer) -> None:
+    """Video 16, scene 6: asked for an upstairs hallway with a closed door, the model drew
+    the house from the street with the hallway only in a window, and the review let it
+    through. Scenes 2 and 5 of the same video, the figure on the basement stairs, seen
+    through a door and from below, must still pass."""
+    if not (RUN_16 / "frames" / "scene_05.png").exists():
+        pytest.skip("video 16 is not on disk")
+    bible = load_series("analog-horror").visual_bible
+    saved = script.load(RUN_16)
+    verdicts = {}
+    for index in (1, 4, 5):
+        scene = saved.scenes[index]
+        text = visuals.review_text(bible, scene.visual, scene.lighting, scene.shot, saved.setting)
+        image = (RUN_16 / "frames" / f"scene_{index:02d}.png").read_bytes()
+        request = FrameCheckRequest(image, media_type_of(image), text, bible.style_prefix.strip())
+        verdicts[index] = reviewer.review(request)
+        _show(f"video 16 scene {index + 1} ({scene.shot})", verdicts[index])
+
+    assert not verdicts[5].right_subject  # the house from the street
+    assert verdicts[1].accepted and verdicts[4].accepted

@@ -39,11 +39,16 @@ script:
     a neighbour, a streetlight, a family photo.
   rules:
     - Imply, never show gore. No blood, wounds or body horror.
+    - Scene 1 already shows the threat - the entity far off or half in darkness, or the
+      moment it is noticed - with the most gripping line of the video. Context comes
+      after. Video 16 opened on a calm sleeping mother and half the viewers swiped away.
     - One entity per video, described the same way every time it appears.
-    - Make the entity wrong in plain shapes an image model can draw - proportions (a neck
-      twice too long, legs too thin, too many joints), a human feature where it does not
-      belong (human eyes with white around the irises, a human smile, human knees), a pose
-      its kind never takes. Mood words like eerie or unnatural draw nothing.
+    - Make the entity wrong in plain shapes an image model can draw - lengths and
+      thinness (a neck twice too long, arms hanging past the knees), a human feature where
+      it does not belong (human eyes with white around the irises, a wide human smile), a
+      pose its kind never takes. Image models cannot bend joints the wrong way or add
+      joints. Mood words like eerie or unnatural draw nothing.
+    - When a line names what is wrong with the entity, its frame shows exactly that.
     - Show the entity in at most half of the scenes, closer each time it appears and a
       little more wrong each time - where it waits, how it sits or stands, what it does
       that its kind never does.
@@ -70,6 +75,7 @@ voice:
   speed: 0.85                 # slow and calm: 0.95 rushed video 15
   sentence_pause_s: 0.35      # added by the render after each sentence
   scene_pause_s: 0.8          # and before each new scene: the last picture holds in silence
+  end_pause_s: 1.5            # and after the last line: the ending lands (video 16 stopped on it)
 
 visual_bible:
   # [YOURS] prepended to every image prompt. Plain photo words only; lessons of video 13:
@@ -79,6 +85,8 @@ visual_bible:
   #   and flash shadows read as extra objects;
   # - "an accent of deep red" -> a red bucket or toy in scenes with nothing red (red is
   #   for captions and the hook, drawn in code).
+  # Lesson of video 16: "across the room or the street" with a house as the setting drew
+  # the house from the street, the hallway only in a window: a shot says where, no "or".
   # Lessons of video 14: one camera line for every frame drew six alike frames (the
   # entity centred, looking at the viewer), and the entity in every frame read as a pet
   # photo album. Shots below and the script rules above fix both; text on posters and
@@ -92,7 +100,7 @@ visual_bible:
   camera: eye level from across the street or the room, the subject large in the upper two thirds of the frame, dark empty ground below  # captions sit low
   # [YOURS] the script picks one per scene. Each keeps the lower third dark for captions.
   shots:
-    wide: eye level from far across the room or the street, the whole place in view, the subject small in the upper half of the frame, dark empty ground below
+    wide: eye level from the far end of the very place the scene describes, all of it in view, the subject small in the upper half of the frame, dark empty ground or floor below
     medium: eye level from a few metres away, the subject large in the upper two thirds of the frame, dark empty ground below
     low: from low near the floor, looking up at the subject in the upper two thirds of the frame, dark floor below
     doorway: from a dark hallway through a half-open door, the dark door edge on one side, the room beyond in the upper two thirds of the frame
