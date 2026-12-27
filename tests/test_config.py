@@ -163,6 +163,7 @@ def _set(section: str, key: str, value: Any) -> Mutator:
         ),
         pytest.param(_set("voice", "stability", 1.5), "stability", id="unit-out-of-range"),
         pytest.param(_set("voice", "scene_pause_s", 5), "scene_pause_s", id="pause-too-long"),
+        pytest.param(_set("voice", "end_pause_s", 4), "end_pause_s", id="hold-too-long"),
         pytest.param(
             _set("format", "words_per_second", 1.0), "words_per_second", id="too-slow-to-plan"
         ),

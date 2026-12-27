@@ -133,3 +133,15 @@ def test_the_paced_voice_holds_silence_where_the_pauses_go(tmp_path: Path) -> No
     assert not paced[int(0.55 * rate) : int(0.85 * rate)].any()  # first pause
     assert not paced[int(1.95 * rate) : int(2.45 * rate)].any()  # second, moved by the first
     assert np.abs(paced[int(1.0 * rate) : int(1.8 * rate)]).max() > 10000  # the voice goes on
+
+
+@pytest.mark.usefixtures("ffmpeg")
+def test_the_tail_holds_silence_after_the_last_word(tmp_path: Path) -> None:
+    _tone_wav(tmp_path / "voice.wav", 1.0)
+
+    paced = _samples(pacing.pace_voice(tmp_path / "voice.wav", [], tmp_path / "p.wav", tail_s=1.5))
+
+    rate = pacing.SAMPLE_RATE
+    assert len(paced) == pytest.approx(2.5 * rate, abs=rate * 0.01)
+    assert np.abs(paced[int(0.2 * rate) : int(0.8 * rate)]).max() > 10000
+    assert not paced[int(1.05 * rate) :].any()

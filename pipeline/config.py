@@ -337,6 +337,9 @@ class VoiceConfig(_Strict):
     # code, $0, any provider). 0: the voice as the provider spoke it.
     sentence_pause_s: float = Field(default=0.0, ge=0.0, le=2.0)
     scene_pause_s: float = Field(default=0.0, ge=0.0, le=3.0)
+    # Silence after the last word, the last frame held: the ending lands instead of the
+    # video stopping on the word (video 16).
+    end_pause_s: float = Field(default=0.0, ge=0.0, le=3.0)
 
 
 # Words that make image models draw a device's on-screen text into the frame ("CAM 02",
