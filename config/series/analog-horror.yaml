@@ -10,9 +10,9 @@ format:
   duration_s: { min: 20, max: 35 }
   hook_max_s: 2.5           # the threat lands in the first seconds: five words
   scenes: { min: 7, max: 9 }  # short shots, 3-4 s each: six slow ones felt like a slideshow
-  # The slow voice and the pauses below: ~1.8 words a second, not 2.5 (video 15 said 66
-  # words in 26 s, with no room to breathe).
-  words_per_second: 1.8
+  # The slow voice and the pauses below: ~1.6 words a second, not 2.5 (video 15 said 66
+  # words in 26 s, with no room to breathe; at 1.8, video 17 ran 37.7 s for a 35 s plan).
+  words_per_second: 1.6
   # Rotated per video so the channel never looks templated (YouTube rule).
   # [YOURS] name: how to build it (one line, it goes into the script prompt).
   structures:
@@ -42,6 +42,11 @@ script:
     - Scene 1 already shows the threat - the entity far off or half in darkness, or the
       moment it is noticed - with the most gripping line of the video. Context comes
       after. Video 16 opened on a calm sleeping mother and half the viewers swiped away.
+    - The threat in scene 1 reads on a phone in a second - a clear dark silhouette against
+      a light, or its eyes catching the light, large enough to see. Video 17's small shape
+      in the fog was easy to miss.
+    - Scene 2 keeps the pressure on - no file numbers or protocol talk right after the
+      hook.
     - One entity per video, described the same way every time it appears.
     - Make the entity wrong in plain shapes an image model can draw - lengths and
       thinness (a neck twice too long, arms hanging past the knees), a human feature where
@@ -140,6 +145,15 @@ look:
   osd: true                         # PLAY/REC, clock and date in the top corners
   glitches: cuts_and_random         # off | cuts | cuts_and_random
   glitch_sound_below_voice_db: 22   # the static stays well under the voice
+
+package:                      # the upload text: runs/<id>/upload.md
+  hashtags: ["#analoghorror", "#horror", "#scary"]
+  sign_off: A fictional analog horror story from the HellReam Archives.
+  title_style: >-
+    the rule or the threat first, in the viewer's own words, then one or two emoji - like
+    "If you count FOUR streetlights, stop watching. 💡😳" or "If your mother calls you
+    from the basement, don't go down."
+  disclose_ai: true
 
 music:
   moods: [dark, ambient, tense]   # a track in assets/music must share one

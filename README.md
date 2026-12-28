@@ -4,11 +4,14 @@
 
 An AI pipeline that turns an idea into a ready-to-publish YouTube Short.
 
-- **Built:** script → voice → visuals → captions → render (camera motion, looks such as
-  VHS, loudness, music that ducks under the voice).
+- **Built:** script → voice → visuals → captions → render → package. Per scene a shot
+  (wide, low, doorway, detail...), one setting for the whole video, every frame reviewed;
+  the voice paced with pauses and the cuts placed on its words; camera motion, looks such
+  as VHS, loudness with a true-peak limiter, music that ducks under the voice; and the
+  upload text (titles, description, hashtags, pinned comment) next to the video.
 - **Planned:** animated scenes (the video adapter and the parallax are built and tested, the
-  render does not call them yet), QA, human approval, upload. Until then a person watches
-  the video and uploads it.
+  render does not call them yet), recurring creatures and places, long videos assembled from
+  parts, upload. Until then a person watches the video and uploads it.
 
 The goal is **stability you can measure**, not a demo:
 
@@ -22,6 +25,19 @@ The goal is **stability you can measure**, not a demo:
 unattended while 40 % of all adapter calls fail or return garbage; every good answer is
 paid for exactly once (120 images for 20 × 6 scenes out of 203 calls); a crash mid-step
 resumes in a new process without re-calling finished work.
+
+## Results on a live channel
+
+The analog-horror series, published on a small horror channel (~93 subscribers before):
+
+| Video | Views                      | Stayed (did not swipe away)       | Likes | New subscribers           |
+| ----- | -------------------------- | --------------------------------- | ----- | ------------------------- |
+| 16    | 848 in 13 h, ~1 000 in all | **48 %**, the channel's best ever | 39    | +9 (~106 per 10 000 views) |
+| 17    | 260 in 12 h                | not read yet                      | 11    | +2                        |
+
+The channel's earlier Shorts averaged ~43 subscribers per 10 000 views. Two videos are not
+a trend: the next ones are published on a schedule and compared on the same numbers.
+A video costs about $0.5 cash (frames, voice) plus Claude subscription credit.
 
 ## Design in one paragraph
 
@@ -98,12 +114,16 @@ pipeline/            core library
                      before every call, a reached limit pauses the video (resume after raising it)
   ass.py             word-by-word captions as ASS subtitles (libass), spoken word highlighted
   cli.py             run / resume / status / check-config
-  steps/             idea, script, voice, visuals, captions, render, qa, publish
+  pacing.py          pauses after sentences and scenes put into the voice; captions and cuts
+                     move with them, each scene cut just before its first spoken word
+  steps/             script, voice, visuals, captions, render, package (idea, qa, publish later)
                      voice: synthesized, then checked by listening (whisper), redone if wrong
                      captions: script words + provider (or whisper) timings, aligned with a diff
                      visuals: every new frame reviewed (--real vision); a turned-down one goes to
                      runs/N/rejected_frames/ with the reasons and the scene is drawn with the next seed
                      render: moving frames, voice brought to -14 LUFS, music 18 dB under it
+                     package: runs/N/upload.md - three titles, description, hashtags, pinned
+                     comment, the AI-disclosure reminder - and upload.json for a later upload
   text.py            spoken form for comparing ("243" == "two hundred forty-three", "85 %")
   voice_check.py     did the voice say the script: compare, then re-listen to missed
                      stretches with guards against whisper echoing its prompt

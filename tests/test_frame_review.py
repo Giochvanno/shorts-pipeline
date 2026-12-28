@@ -324,7 +324,11 @@ def stub_render(ctx: StepContext) -> StepResult:
     return StepResult(outputs=tuple(frames), cost_usd=0.0, cached=False)
 
 
-STEPS: list[tuple[str, StepFn]] = [*DEFAULT_STEPS[:-1], ("render", stub_render)]
+# Up to a stubbed render: the package step needs a real video (tests/test_step_package.py).
+STEPS: list[tuple[str, StepFn]] = [
+    *(step for step in DEFAULT_STEPS if step[0] not in ("render", "package")),
+    ("render", stub_render),
+]
 
 
 class CreditReviewer(FakeReviewer):
