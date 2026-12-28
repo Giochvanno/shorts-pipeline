@@ -137,7 +137,7 @@ def _review(ctx: StepContext, scene: str, image: bytes) -> FrameVerdict | None:
         image=image,
         media_type=media_type_of(image),
         scene=scene,
-        style=ctx.series.visual_bible.style_prefix.strip(),
+        style=ctx.series.visual_bible.for_video(ctx.video_id).style_prefix.strip(),
     )
     for tried in range(1, REVIEW_TRIES + 1):
         try:
@@ -309,7 +309,7 @@ def _store_pending(
 def run(ctx: StepContext) -> StepResult:
     script = script_step.load(ctx.run_dir)
     scenes, setting = script.scenes, script.setting
-    bible = ctx.series.visual_bible
+    bible = ctx.series.visual_bible.for_video(ctx.video_id)  # its mood, if the series has them
     frames_dir = ctx.run_dir / FRAMES_DIR
     seed = video_seed(ctx.video_id, ctx.revision)
     outputs: list[Path] = []

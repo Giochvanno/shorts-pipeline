@@ -38,43 +38,38 @@ script:
     Every entity hides inside something ordinary the viewer sees every day.
   # Lessons live in these comments, never in the rules: the rules go into the prompt word
   # for word and Claude copies their examples. Videos 16-18 all drew "a neck twice too
-  # long, arms past the knees" from one example, and video 18 got a sleeping mother from
-  # a lesson about video 16. The rules say how; `variety` says what this video's entity is.
+  # long, arms past the knees" from one example; video 18 got a sleeping mother from a
+  # lesson about video 16. After video 20 (the long neck again, with no example left):
+  # the rules were cut down to what the image model needs and a few principles, and
+  # variety, moods and memory now decide what each video looks like.
   # - video 16 opened on a calm scene and half the viewers swiped away: threat first;
   # - video 17's small shape in the fog was easy to miss: readable on a phone;
   # - video 16's knees bent backward could not be drawn: no wrong joints.
   rules:
     - Imply, never show gore. No blood, wounds or body horror.
-    - Scene 1 already shows the threat, large and lit enough to read on a phone in a
-      second, with the most gripping line of the video. Context comes after.
-    - Scene 2 keeps the pressure on - no file numbers or protocol talk right after the
-      hook.
-    - One entity per video, described the same way every time it appears.
-    - Make the entity wrong in plain visible shapes an image model can draw - a
-      proportion, a feature where it does not belong, a pose or a place its kind never
-      takes. Image models cannot bend joints the wrong way or add joints. Mood words like
-      eerie or unnatural draw nothing.
-    - When a line names what is wrong with the entity, its frame shows exactly that.
-    - Show the entity in at most half of the scenes, closer each time it appears and a
-      little more wrong each time.
-    - Until the last detail shot, never light the entity fully - keep it at the edge of
-      the light or half in darkness.
-    - The other scenes show what it changed or left behind in the place. The empty
-      places carry the dread.
-    - Keep its worst detail for one detail shot near the end.
-    - When the narration speaks to "you", show what you would see, with the pov shot.
-    - Anything that comes back is described the same way each time - its make, colour
-      and markings.
-    - The same room, object or view is shown at most twice, unless coming back to it is
-      the point of the scene. Every scene shows the viewer something new.
-    - Indoors, describe the walls as bare and plain - posters, calendars and drawings carry
-      text.
+    - Draw the entity from plain visible shapes - a size, a feature, a pose, a place it
+      should not be. Image models cannot bend joints the wrong way or add joints, and
+      words like eerie or unnatural draw nothing.
+    - One entity per video, described the same way every time it appears; anything else
+      that comes back is described the same way too.
+    - Scene 1 shows the threat so it reads on a phone in a second, with the most gripping
+      line. Scene 2 keeps the pressure on.
+    - Reveal the entity a little at a time. The scenes without it show what it changed or
+      left behind. Every scene shows the viewer something new.
+    - When a line names what is wrong, its frame shows exactly that.
     - End on a line that makes the viewer glance at something around them.
   # A second Claude reads the storyboard before any frame is paid for: one rewrite if it
-  # finds a weak hook, needless repeats, an image that misses its line or one that cannot
-  # be drawn (pipeline/director.py). Videos 16-18 had each of these, visible in the text.
+  # finds a weak hook, a retold recent video, needless repeats, an image that misses its
+  # line or one that cannot be drawn (pipeline/director.py).
   director: true
-  # [YOURS] one entity kind per video, in turn: consecutive videos never share one.
+  # The writer and the director see the subject, place and light of the last finished
+  # videos, and make this one differ. Videos before 16 were development.
+  memory:
+    since_video: 16
+    last: 6
+    skip: []                # [YOURS] finished videos not to learn from
+  # [YOURS] one option per axis per video, in turn. Cycles of 10 and 7 (and 6 moods
+  # below) make the same mix come back only after 210 videos.
   variety:
     entity:
       - a copy of someone the viewer knows, right in every way but one visible detail
@@ -87,12 +82,20 @@ script:
       - a reflection that does not match what stands in front of it
       - something seen only through gaps - between blinds, under a door, through a keyhole
       - a figure always in the viewer's own pose, somewhere it cannot be
+    place:
+      - inside a home
+      - outdoors far from buildings - a field, a forest, a shore
+      - a public place built for crowds, now empty
+      - a workplace after hours
+      - on the road - a car, a bus stop, a petrol station, a motel
+      - somewhere below ground or below water level
+      - a small-town street in plain view
   extra_banned_topics: [self-harm, real crimes, real people]
 
 voice:
   # [YOURS] a deep, raspy ElevenLabs voice. The old HellReam engine used the premade
   # "Clyde"; check that this ID is in your ElevenLabs voices, or paste another one.
-  voice_id: 2EiwWnXFnvU5JabPnv8n
+  voice_id: Vep3bcB7LhKa3wfjMiI6
   stability: 0.5
   similarity_boost: 0.85
   speed: 0.85                 # slow and calm: 0.95 rushed video 15
@@ -121,21 +124,49 @@ visual_bible:
   colours: near-black shadows, washed-out greys, greens and browns
   lighting: dim night light, deep shadows   # for scenes that name no light of their own
   camera: eye level from across the street or the room, the subject large in the upper two thirds of the frame, dark empty ground below  # captions sit low
-  # [YOURS] the script picks one per scene. Each keeps the lower third dark for captions.
+  # [YOURS] the script picks one per scene. Each keeps the lower third plain for captions,
+  # and none says dark or night: a video's mood sets its time of day.
   shots:
-    wide: eye level from the far end of the very place the scene describes, all of it in view, the subject small in the upper half of the frame, dark empty ground or floor below
-    medium: eye level from a few metres away, the subject large in the upper two thirds of the frame, dark empty ground below
-    low: from low near the floor, looking up at the subject in the upper two thirds of the frame, dark floor below
-    doorway: from a dark hallway through a half-open door, the dark door edge on one side, the room beyond in the upper two thirds of the frame
-    detail: a close view of one detail of the subject filling the upper two thirds of the frame, everything around it falling into darkness
-    pov: eye level from exactly where the narration puts the viewer, looking straight ahead, the scene in the upper two thirds of the frame, dark below
-    high: from high above the place the scene describes, looking down at the subject in the upper two thirds of the frame, deep shadow below
-    gap: through a narrow gap close to the viewer, its dark edges framing the subject in the upper two thirds of the frame
-    close: eye level and close, the subject filling most of the upper two thirds of the frame, darkness below
-    outside: from outside the building at night, looking in through a lit window at the room in the upper two thirds of the frame, dark wall below
+    wide: eye level from the far end of the very place the scene describes, all of it in view, the subject small in the upper half of the frame, plain empty ground or floor below
+    medium: eye level from a few metres away, the subject large in the upper two thirds of the frame, plain empty ground below
+    low: from low near the ground, looking up at the subject in the upper two thirds of the frame, plain ground below
+    doorway: through a half-open door, the door edge on one side, the room beyond in the upper two thirds of the frame
+    detail: a close view of one detail of the subject filling the upper two thirds of the frame, everything around it soft and out of focus
+    pov: eye level from exactly where the narration puts the viewer, looking straight ahead, the scene in the upper two thirds of the frame, plain ground below
+    high: from high above the place the scene describes, looking down at the subject in the upper two thirds of the frame, plain ground below
+    gap: through a narrow gap close to the viewer, its edges framing the subject in the upper two thirds of the frame
+    close: eye level and close, the subject filling most of the upper two thirds of the frame, plain ground below
+    outside: from outside the building, looking in through a window at the room in the upper two thirds of the frame, plain wall below
   # Video 18 used "pov" three times in nine scenes: each shot at most twice, never twice
   # in a row (checked in code, the script is redone otherwise).
   max_shot_repeats: 2
+  # [YOURS] one per video, in turn: its photo style, default light and colours, and the
+  # time of day the writer is told. Up to video 20 every video was this first one.
+  moods:
+    - style: grainy low-light photograph, deep shadows, muted desaturated colours, everything still
+      lighting: dim night light, deep shadows
+      colours: near-black shadows, washed-out greys, greens and browns
+      note: It happens late at night.
+    - style: plain photograph on a flat overcast day, soft grey light, pale washed-out colours, everything still
+      lighting: flat grey overcast daylight
+      colours: pale greys, faded greens and dull whites
+      note: It happens in broad grey daylight - nothing hides in the dark, and that is the dread.
+    - style: faded colour photograph, warm yellowed tones, soft grain, everything still
+      lighting: low warm evening sun, long shadows
+      colours: faded yellows, warm browns and dusty oranges
+      note: It happens at dusk, in low warm sunlight.
+    - style: cold early-morning photograph, thin fog, blue-grey tones, soft grain
+      lighting: cold blue dawn light through thin fog
+      colours: blue-greys, pale silver and muted greens
+      note: It happens at dawn, in thin fog.
+    - style: photograph under harsh artificial light at night, hard shadows, film grain, sickly green-yellow tones
+      lighting: flat buzzing fluorescent light
+      colours: sickly greens, yellowed whites and deep black
+      note: It happens at night, under hard artificial light.
+    - style: bright winter photograph, white light off fresh snow, cold muted colours, everything still
+      lighting: flat white light off fresh snow
+      colours: whites, cold greys and dark wet browns
+      note: It happens on a winter day, after fresh snow.
   # Every frame gets the script's one setting (video 15: three kinds of road markings and
   # three kinds of cars in eight frames, as if eight places).
   one_setting: true

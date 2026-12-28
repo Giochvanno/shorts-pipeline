@@ -408,7 +408,7 @@ def test_a_series_with_one_setting_asks_for_it(horror: StepContext, fake_llm: Fa
     system = fake_llm.calls[0].system
 
     assert 'Name the one place where the whole video happens in "setting"' in system
-    assert '{"structure": "' in system and '\n "setting": "...",\n "scenes"' in system
+    assert '{"structure": "' in system and '\n "setting": "...",\n' in system
     assert script.load(horror.run_dir).setting
 
 

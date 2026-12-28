@@ -26,6 +26,7 @@ _SCENE_RANGE = re.compile(r"^- (\d+) to \d+ scenes\.", re.MULTILINE)
 _MAX_WORDS = re.compile(r"^- Total length: \d+ to (\d+) spoken words", re.MULTILINE)
 _SHOT = re.compile(r"^    - ([a-z][a-z0-9_-]*): ", re.MULTILINE)
 _SETTING = '"setting": "..."'
+_SUBJECT = '"subject": "..."'
 
 
 def _fit(scenes: list[tuple[str, str]], max_words: int) -> list[tuple[str, str]]:
@@ -76,6 +77,8 @@ def fake_script(request: LlmRequest) -> str:
     setting = (
         {"setting": "a quiet valley road in late autumn"} if _SETTING in request.system else {}
     )
+    if _SUBJECT in request.system:
+        setting["subject"] = f"the subject of {topic}"
     return json.dumps(
         {
             "structure": structure,

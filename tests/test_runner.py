@@ -310,3 +310,30 @@ def test_real_steps_run_and_a_rerun_pays_nothing(store: StateStore, tmp_path: Pa
         len(adapters.tts.calls),
         len(adapters.llm_light.calls),
     ) == calls_before
+
+
+def test_a_video_remembers_only_finished_earlier_videos_of_its_series(
+    store: StateStore, tmp_path: Path
+) -> None:
+    seen: list[tuple[tuple[int, str], ...]] = []
+
+    def remember(ctx: StepContext) -> StepResult:
+        seen.append(ctx.history)
+        return StepResult(outputs=(), cost_usd=0.0, cached=False)
+
+    broken = Stub(StepError("no", retryable=False))
+    steps: dict[str, StepFn] = {"script": remember, "render": Stub()}
+    runner = _runner(store, tmp_path, steps)
+    finished = runner.create_video("fact-of-day", "first")
+    runner.run_video(finished)
+    failed = _runner(store, tmp_path, {"script": remember, "render": broken}).create_video(
+        "fact-of-day", "second"
+    )
+    _runner(store, tmp_path, {"script": remember, "render": broken}).run_video(failed)
+    other = runner.create_video("analog-horror", "other series")
+    runner.run_video(other)
+    latest = runner.create_video("fact-of-day", "third")
+
+    runner.run_video(latest)
+
+    assert seen[-1] == ((finished, "first"),)

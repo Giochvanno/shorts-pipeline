@@ -6,8 +6,10 @@ An AI pipeline that turns an idea into a ready-to-publish YouTube Short.
 
 - **Built:** script → voice → visuals → captions → render → package. A second Claude, the
   director, reads each storyboard before any frame is paid for and sends it back once if
-  needed. Per scene a shot (wide, low, doorway, detail...), each at most twice, one setting
-  for the whole video, every frame reviewed;
+  needed. The writer and the director see the last finished videos of the series, and each
+  video gets its own mood (photo style, light, time of day) and its own kind of subject and
+  place, so videos do not retell each other. Per scene a shot (wide, low, doorway,
+  detail...), each at most twice, one setting for the whole video, every frame reviewed;
   the voice paced with pauses and the cuts placed on its words; camera motion, looks such
   as VHS, loudness with a true-peak limiter, music that ducks under the voice; and the
   upload text (titles, description, hashtags, pinned comment) next to the video.

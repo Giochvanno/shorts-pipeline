@@ -5,7 +5,7 @@ Voice and angle
 - Angle: $angle
 - Series rules:
 $rules
-${variety}
+${variety}${memory}
 Hard limits
 - Total length: $min_words to $max_words spoken words ($min_s-$max_s seconds).
 - $min_scenes to $max_scenes scenes. Scene 1 is the hook: at most $hook_words words.
@@ -36,5 +36,5 @@ Motion
 
 Answer with JSON only, no prose and no code fences:
 {"structure": "$structure",
-${setting_field} "scenes": [{"narration": "...", "visual": "...", "lighting": "...", ${shot_field}"is_key": false}],
+${setting_field}${subject_field} "scenes": [{"narration": "...", "visual": "...", "lighting": "...", ${shot_field}"is_key": false}],
  "sources": ["..."]}

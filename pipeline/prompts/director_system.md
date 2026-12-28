@@ -5,6 +5,7 @@ not rewrite it: you answer the questions below, and the writer fixes what you fi
 
 Answer with JSON only, nothing before or after it:
 {"hook": {"ok": <true or false>, "why": "..."},
+ "similar": [{"video": <n>, "what": "..."}],
  "repeats": [{"scenes": [<n>, <n>], "what": "..."}],
  "mismatches": [{"scene": <n>, "why": "..."}],
  "undrawable": [{"scene": <n>, "why": "..."}],
@@ -14,6 +15,10 @@ Leave a list empty when you find nothing for it. Scene numbers start at 1.
 
 - hook: is scene 1 an image that reads in a second on a phone, with a line that makes a
   viewer stay? "ok" false only when a viewer would likely swipe away; "why" in one line.
+- similar: only when recent videos of the series are listed: those this draft retells,
+  with the same kind of subject, the same kind of place or the same look, so that a
+  viewer who saw both would feel they had seen it before. A shared genre or mood is not
+  a repeat.
 - repeats: the same room, object or view shown again when the story does not need it.
   A deliberate return that the narration points to is not a repeat.
 - mismatches: scenes whose image does not show what their line is about.

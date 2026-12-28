@@ -8,6 +8,7 @@ so the runner can ask again instead of passing a broken script downstream.
 import json
 import math
 import re
+from collections.abc import Sequence
 from itertools import pairwise
 from pathlib import Path
 from string import Template
@@ -56,6 +57,8 @@ class Script(BaseModel):
     sources: list[str] = Field(default_factory=list)  # required for facts: check_script
     # The one place of the whole video, added to every frame (visual_bible.one_setting).
     setting: str | None = Field(default=None, min_length=1, max_length=300)
+    # The video's main subject in one line, for the series' memory (script.memory).
+    subject: str | None = Field(default=None, min_length=1, max_length=300)
 
     @property
     def narration(self) -> str:
@@ -93,8 +96,65 @@ def choose_structure(series: SeriesConfig, video_id: int) -> str:
 
 
 def choose_variety(series: SeriesConfig, video_id: int) -> dict[str, str]:
-    """One option per variety axis, rotated by video id like the structures."""
-    return {axis: opts[video_id % len(opts)] for axis, opts in series.script.variety.items()}
+    """One option per variety axis, rotated by video id like the structures, and the
+    time and light of the video's mood if the series has moods."""
+    chosen = {axis: opts[video_id % len(opts)] for axis, opts in series.script.variety.items()}
+    mood = series.visual_bible.mood_for(video_id)
+    if mood is not None:
+        chosen["time and light"] = mood.note
+    return chosen
+
+
+MEMORY_PART_MAX = 220  # characters of each part of a remembered video: the gist, not all
+
+
+def _gist(text: str) -> str:
+    text = " ".join(text.split()).rstrip(".")
+    if len(text) <= MEMORY_PART_MAX:
+        return text
+    return text[:MEMORY_PART_MAX].rsplit(" ", 1)[0] + "..."
+
+
+def recall(series: SeriesConfig, run_dir: Path, history: Sequence[tuple[int, str]]) -> list[str]:
+    """One line per earlier finished video the series remembers (script.memory): its
+    subject, place and light. A script from before subjects were named gives its longest
+    image description instead, where the subject is described in full."""
+    memory = series.script.memory
+    if memory is None:
+        return []
+    kept = [
+        (video_id, topic)
+        for video_id, topic in history
+        if video_id >= memory.since_video and video_id not in memory.skip
+    ][-memory.last :]
+    lines = []
+    for video_id, topic in kept:
+        try:
+            past = load(run_dir.parent / str(video_id))
+        except (StepError, ValueError):
+            continue  # its folder is gone or unreadable: nothing to remember
+        subject = past.subject or max((s.visual for s in past.scenes), key=len)
+        light = past.scenes[0].lighting or "-"
+        lines.append(
+            f'video {video_id} "{topic}": subject: {_gist(subject)}; '
+            f"place: {_gist(past.setting or '-')}; light: {_gist(light)}"
+        )
+    return lines
+
+
+def _memory_lines(series: SeriesConfig, recent: Sequence[str]) -> str:
+    """The prompt lines on the series' memory ("" for a series without one)."""
+    if series.script.memory is None:
+        return ""
+    lines = []
+    if recent:
+        lines.append(
+            "- Recent videos of this series, oldest first. Make this one different from all"
+            " of them: another kind of subject, another place, another time of day and light:"
+        )
+        lines += [f"  - {line}" for line in recent]
+    lines.append('- In "subject", one line: what this video\'s main subject is and how it looks.')
+    return "\n".join(lines) + "\n"
 
 
 def _variety_lines(chosen: dict[str, str]) -> str:
@@ -152,7 +212,11 @@ def _shot_rules(shots: dict[str, str], max_repeats: int | None = None) -> str:
 
 
 def build_prompts(
-    series: SeriesConfig, topic: str, structure: str, variety: dict[str, str] | None = None
+    series: SeriesConfig,
+    topic: str,
+    structure: str,
+    variety: dict[str, str] | None = None,
+    recent: Sequence[str] = (),
 ) -> tuple[str, str]:
     fmt = series.format
     system = Template((PROMPTS_DIR / "script_system.md").read_text(encoding="utf-8"))
@@ -176,6 +240,8 @@ def build_prompts(
         "banned_topics": ", ".join(series.script.banned_topics),
         "forbidden": ", ".join(series.visual_bible.forbidden),
         "variety": _variety_lines(variety or {}),
+        "memory": _memory_lines(series, recent),
+        "subject_field": ' "subject": "...",\n' if series.script.memory else "",
         "shots": _shot_rules(series.visual_bible.shots, series.visual_bible.max_shot_repeats),
         "shot_field": '"shot": "...", ' if series.visual_bible.shots else "",
         "setting_rule": SETTING_RULE if series.visual_bible.one_setting else "",
@@ -248,6 +314,8 @@ def check_script(script: Script, series: SeriesConfig, structure: str) -> list[s
             f"{len(script.key_scenes)} scenes marked is_key, at most {MAX_KEY_SCENES}"
             " (the hook is animated anyway)"
         )
+    if series.script.memory is not None and script.subject is None:
+        problems.append('no "subject": this series remembers every video by it')
     if series.visual_bible.one_setting:
         if script.setting is None:
             problems.append('no "setting": this series keeps every frame in one place')
@@ -300,7 +368,8 @@ def run(ctx: StepContext) -> StepResult:
     output, review = ctx.run_dir / OUTPUT, ctx.run_dir / REVIEW
     structure = choose_structure(ctx.series, ctx.video_id)
     variety = choose_variety(ctx.series, ctx.video_id)
-    system, prompt = build_prompts(ctx.series, ctx.topic, structure, variety)
+    recent = recall(ctx.series, ctx.run_dir, ctx.history)
+    system, prompt = build_prompts(ctx.series, ctx.topic, structure, variety, recent)
     key = input_hash(
         {
             "step": "script",
@@ -324,7 +393,7 @@ def run(ctx: StepContext) -> StepResult:
     cost = response.cost_usd
     notes: tuple[str, ...] = ()
     if ctx.series.script.director:
-        script, spent, notes = _direct(ctx, script, system, prompt, structure, review, key)
+        script, spent, notes = _direct(ctx, script, system, prompt, structure, review, key, recent)
         cost += spent
 
     write_output(
@@ -353,12 +422,14 @@ def _direct(
     structure: str,
     review: Path,
     key: str,
+    recent: Sequence[str] = (),
 ) -> tuple[Script, float, tuple[str, ...]]:
     """The director reads the draft; on problems the writer gets one rewrite with them.
     Returns the script to keep, what the calls cost and a note for the report."""
-    answer = ctx.llm_heavy.complete(director.request(ctx.topic, draft))
+    answer = ctx.llm_heavy.complete(director.request(ctx.topic, draft, recent))
     verdict = director.parse_verdict(answer.text)
-    found = director.problems(verdict, len(draft.scenes))
+    remembered = {video_id for video_id, _ in ctx.history}
+    found = director.problems(verdict, len(draft.scenes), remembered)
     told = director.notes(verdict, len(draft.scenes))
     cost, final = answer.cost_usd, draft
     if found:

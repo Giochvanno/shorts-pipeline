@@ -14,7 +14,7 @@ door in four of nine scenes, all visible in the text before a cent was spent.
 
 import json
 import re
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from pathlib import Path
 from typing import Protocol
 
@@ -46,8 +46,14 @@ class SceneNote(_Model):
     why: str = ""
 
 
+class Similar(_Model):
+    video: int
+    what: str = ""
+
+
 class Verdict(_Model):
     hook: Hook
+    similar: list[Similar] = Field(default_factory=list)
     repeats: list[Repeat] = Field(default_factory=list)
     mismatches: list[SceneNote] = Field(default_factory=list)
     undrawable: list[SceneNote] = Field(default_factory=list)
@@ -94,11 +100,17 @@ def storyboard(script: Storyboard) -> str:
     return "\n".join(lines)
 
 
-def request(topic: str, script: Storyboard) -> LlmRequest:
+def request(topic: str, script: Storyboard, recent: Sequence[str] = ()) -> LlmRequest:
+    """`recent`: the series' memory, one line per earlier video (script.recall)."""
+    remembered = (
+        "Recent videos of this series:\n" + "\n".join(f"- {line}" for line in recent) + "\n\n"
+        if recent
+        else ""
+    )
     return LlmRequest(
         task="director",
         system=system_prompt(),
-        prompt=f"Topic: {topic}\n\n{storyboard(script)}",
+        prompt=f"Topic: {topic}\n\n{remembered}{storyboard(script)}",
         tags={"topic": topic},
     )
 
@@ -113,10 +125,16 @@ def parse_verdict(text: str) -> Verdict:
         raise StepError(f"the director's answer is not a verdict: {e}", retryable=True) from e
 
 
-def problems(verdict: Verdict, scenes: int) -> list[str]:
+def problems(verdict: Verdict, scenes: int, remembered: Collection[int] = frozenset()) -> list[str]:
     """What the writer must fix: decided here in code from the answers. Notes about a
-    scene the draft does not have are dropped (the director misread the numbers)."""
+    scene the draft does not have, or a video it was not shown, are dropped (the
+    director misread the numbers)."""
     found = [] if verdict.hook.ok else [f"scene 1 (the hook): {verdict.hook.why}"]
+    found += [
+        f"too close to recent video {s.video}: {s.what}"
+        for s in verdict.similar
+        if s.video in remembered
+    ]
     found += [
         f"scenes {', '.join(map(str, r.scenes))} repeat {r.what}"
         for r in verdict.repeats

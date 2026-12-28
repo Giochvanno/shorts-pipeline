@@ -314,6 +314,15 @@ class FormatConfig(_Strict):
         return {name.strip(): how.strip() for name, how in v.items()}
 
 
+class MemoryConfig(_Strict):
+    """Which earlier videos of the series the writer and the director are shown, so a new
+    video does not retell a recent one. Only finished videos (render done) count."""
+
+    since_video: int = Field(default=1, ge=1)  # earlier ones were development
+    last: int = Field(default=6, ge=1, le=12)  # the most recent this many
+    skip: list[int] = Field(default_factory=list)  # finished but not to learn from
+
+
 class ScriptConfig(_Strict):
     # facts: real, checkable facts with sources. fiction: original stories, entities and lore
     # (never borrowed from existing works), no sources.
@@ -329,6 +338,9 @@ class ScriptConfig(_Strict):
     # A second Claude reads the storyboard before any frame is paid for and the writer gets
     # one rewrite with what it finds (pipeline/director.py). Subscription credit, no cash.
     director: bool = False
+    # Earlier videos of the series reach the writer and the director (see MemoryConfig);
+    # each script then names its subject in one line. None: every video starts blank.
+    memory: MemoryConfig | None = None
 
     @property
     def banned_topics(self) -> tuple[str, ...]:
@@ -370,6 +382,15 @@ SCREEN_TEXT_CUES = (
 )  # fmt: skip
 
 
+class Mood(_Strict):
+    """One video's look: its photo style, default light and colours, and when it happens."""
+
+    style: str = Field(min_length=1)  # in place of style_prefix
+    lighting: str = Field(min_length=1)  # in place of the default lighting
+    colours: str | None = Field(default=None, min_length=1, max_length=200)
+    note: str = Field(min_length=1)  # told to the writer: the time of day and its light
+
+
 class VisualBible(_Strict):
     style_prefix: str = Field(min_length=1)
     palette: list[HexColor] = Field(min_length=2, max_length=6)  # for captions and code
@@ -391,6 +412,23 @@ class VisualBible(_Strict):
     one_setting: bool = False
     extra_forbidden: list[str]
     max_attempts_per_scene: int = Field(ge=1, le=3)
+    # Optional looks, one per video in rotation by video id: each replaces style_prefix,
+    # lighting and colours for that video and tells the writer when it happens. Empty:
+    # every video looks the same, as before (videos 14-20 were all dark and night-time).
+    moods: list[Mood] = Field(default_factory=list)
+
+    def mood_for(self, video_id: int) -> Mood | None:
+        return self.moods[video_id % len(self.moods)] if self.moods else None
+
+    def for_video(self, video_id: int) -> VisualBible:
+        """This bible as one video sees it: its mood's style, light and colours."""
+        mood = self.mood_for(video_id)
+        if mood is None:
+            return self
+        changes: dict[str, str] = {"style_prefix": mood.style, "lighting": mood.lighting}
+        if mood.colours:
+            changes["colours"] = mood.colours
+        return self.model_copy(update=changes)
 
     @property
     def forbidden(self) -> tuple[str, ...]:
@@ -414,6 +452,9 @@ class VisualBible(_Strict):
     def _no_screen_text_cues(self) -> Self:
         lines = {f: getattr(self, f) for f in ("style_prefix", "camera", "lighting")}
         lines |= {f"shots.{name}": camera for name, camera in self.shots.items()}
+        for i, mood in enumerate(self.moods):
+            lines |= {f"moods[{i}].style": mood.style, f"moods[{i}].lighting": mood.lighting}
+            lines |= {f"moods[{i}].colours": mood.colours} if mood.colours else {}
         for field, line in lines.items():
             words = re.sub(r"[^a-z0-9-]+", " ", line.lower())
             for cue in SCREEN_TEXT_CUES:
