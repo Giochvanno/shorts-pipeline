@@ -35,40 +35,52 @@ script:
     Cold, flat emergency-broadcast narrator. Clipped sentences of four to ten words.
     No exclamation marks: the dread comes from how calm it sounds.
   angle: >-                 # [YOURS] what makes this series yours
-    Every entity hides inside something ordinary the viewer sees every day: a pet,
-    a neighbour, a streetlight, a family photo.
+    Every entity hides inside something ordinary the viewer sees every day.
+  # Lessons live in these comments, never in the rules: the rules go into the prompt word
+  # for word and Claude copies their examples. Videos 16-18 all drew "a neck twice too
+  # long, arms past the knees" from one example, and video 18 got a sleeping mother from
+  # a lesson about video 16. The rules say how; `variety` says what this video's entity is.
+  # - video 16 opened on a calm scene and half the viewers swiped away: threat first;
+  # - video 17's small shape in the fog was easy to miss: readable on a phone;
+  # - video 16's knees bent backward could not be drawn: no wrong joints.
   rules:
     - Imply, never show gore. No blood, wounds or body horror.
-    - Scene 1 already shows the threat - the entity far off or half in darkness, or the
-      moment it is noticed - with the most gripping line of the video. Context comes
-      after. Video 16 opened on a calm sleeping mother and half the viewers swiped away.
-    - The threat in scene 1 reads on a phone in a second - a clear dark silhouette against
-      a light, or its eyes catching the light, large enough to see. Video 17's small shape
-      in the fog was easy to miss.
+    - Scene 1 already shows the threat, large and lit enough to read on a phone in a
+      second, with the most gripping line of the video. Context comes after.
     - Scene 2 keeps the pressure on - no file numbers or protocol talk right after the
       hook.
     - One entity per video, described the same way every time it appears.
-    - Make the entity wrong in plain shapes an image model can draw - lengths and
-      thinness (a neck twice too long, arms hanging past the knees), a human feature where
-      it does not belong (human eyes with white around the irises, a wide human smile), a
-      pose its kind never takes. Image models cannot bend joints the wrong way or add
-      joints. Mood words like eerie or unnatural draw nothing.
+    - Make the entity wrong in plain visible shapes an image model can draw - a
+      proportion, a feature where it does not belong, a pose or a place its kind never
+      takes. Image models cannot bend joints the wrong way or add joints. Mood words like
+      eerie or unnatural draw nothing.
     - When a line names what is wrong with the entity, its frame shows exactly that.
     - Show the entity in at most half of the scenes, closer each time it appears and a
-      little more wrong each time - where it waits, how it sits or stands, what it does
-      that its kind never does.
-    - Until the last detail shot, never light the entity fully - it stands at the edge of
-      the light, half in darkness, a pale shape between the trees, two eyes catching the
-      light.
-    - The other scenes show what it changed or left behind - an empty stair, a made bed,
-      a door left open, a trace. The empty places carry the dread.
+      little more wrong each time.
+    - Until the last detail shot, never light the entity fully - keep it at the edge of
+      the light or half in darkness.
+    - The other scenes show what it changed or left behind in the place. The empty
+      places carry the dread.
     - Keep its worst detail for one detail shot near the end.
     - When the narration speaks to "you", show what you would see, with the pov shot.
-    - Anything that comes back (a car, a house, a road sign) is described the same way
-      each time - its make, colour and markings.
+    - Anything that comes back is described the same way each time - its make, colour
+      and markings.
     - Indoors, describe the walls as bare and plain - posters, calendars and drawings carry
       text.
     - End on a line that makes the viewer glance at something around them.
+  # [YOURS] one entity kind per video, in turn: consecutive videos never share one.
+  variety:
+    entity:
+      - a copy of someone the viewer knows, right in every way but one visible detail
+      - an ordinary object of the place that is not an object, each time where it was not
+      - a figure with smooth skin where its face should be
+      - something far too large for where it stands, only part of it ever in view
+      - many small things of one kind, all turned toward the viewer
+      - an animal of a familiar kind with one human feature
+      - a shape under cloth - a sheet, a blanket, a coat on a hook - that is not empty
+      - a reflection that does not match what stands in front of it
+      - something seen only through gaps - between blinds, under a door, through a keyhole
+      - a figure always in the viewer's own pose, somewhere it cannot be
   extra_banned_topics: [self-harm, real crimes, real people]
 
 voice:

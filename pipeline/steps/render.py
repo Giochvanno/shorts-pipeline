@@ -83,10 +83,12 @@ RENDER_VERSION = 6
 FrameFilter = Callable[[motion.Image, int], motion.Image]  # (frame, frame number) -> frame
 
 LOUDNESS_LUFS = -14.0  # what YouTube plays at: louder uploads are turned down to it
-# The limiter's ceiling, about -2 dBFS, applied at 4x the sample rate so it also catches
-# the peaks between samples: video 16 measured +0.8 dB true peak after AAC with a plain
-# -1.5 dBFS limiter. Now about -1 dB true peak or below once encoded.
-PEAK_LIMIT = 0.79
+# The limiter's ceiling, about -2.5 dBFS, applied at 4x the sample rate so it also catches
+# the peaks between samples. AAC still adds its own overshoot on top, more at low bitrates:
+# video 16 measured +0.8 dB true peak with a plain -1.5 dBFS limiter, video 18 +1.0 dB at
+# -2 dBFS oversampled and 160 kb/s. Now -2.5 dBFS and 256 kb/s.
+PEAK_LIMIT = 0.75
+AUDIO_BITRATE = "256k"
 OVERSAMPLE_HZ = 192_000
 MAX_GAIN_DB = 30.0  # never amplify a near-silent take into a wall of noise
 
@@ -294,7 +296,7 @@ def render_video(
         "-map", "[vout]", "-map", "[aout]",
         "-c:v", "libx264", "-preset", "veryfast", "-crf", str(CRF),
         "-pix_fmt", "yuv420p", "-r", str(FPS),
-        "-c:a", "aac", "-b:a", "160k", "-ar", "48000",
+        "-c:a", "aac", "-b:a", AUDIO_BITRATE, "-ar", "48000",
         "-t", f"{sum(counts) / FPS:.6f}",
         "-movflags", "+faststart",
         str(tmp.resolve()),
@@ -398,7 +400,16 @@ def run(ctx: StepContext) -> StepResult:
             "zone": zone.model_dump(),
             "subtitles": subtitles,  # holds every caption time, word and style value
             "duration_s": duration,
-            "settings": [WIDTH, HEIGHT, FPS, CRF, LOUDNESS_LUFS, PEAK_LIMIT, OVERSAMPLE_HZ],
+            "settings": [
+                WIDTH,
+                HEIGHT,
+                FPS,
+                CRF,
+                LOUDNESS_LUFS,
+                PEAK_LIMIT,
+                OVERSAMPLE_HZ,
+                AUDIO_BITRATE,
+            ],
             "motion": [motion.ZOOM, motion.SIDE_DRIFT, motion.UP_DRIFT],
             "hook_style": [file_hash(hook_font) if hook_font else None, hook_color],
             "music": _music_key(ctx, track, duration),

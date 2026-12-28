@@ -165,6 +165,12 @@ def _set(section: str, key: str, value: Any) -> Mutator:
         pytest.param(_set("voice", "scene_pause_s", 5), "scene_pause_s", id="pause-too-long"),
         pytest.param(_set("voice", "end_pause_s", 4), "end_pause_s", id="hold-too-long"),
         pytest.param(
+            _set("script", "variety", {"entity": ["only one"]}), "at least two", id="variety-one"
+        ),
+        pytest.param(
+            _set("script", "variety", {"entity": ["a", "a"]}), "listed twice", id="variety-dup"
+        ),
+        pytest.param(
             lambda d: d.update({"package": {"hashtags": ["#two words"]}}),
             "hashtag",
             id="bad-hashtag",

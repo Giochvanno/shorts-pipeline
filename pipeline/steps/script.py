@@ -89,6 +89,21 @@ def choose_structure(series: SeriesConfig, video_id: int) -> str:
     return names[video_id % len(names)]
 
 
+def choose_variety(series: SeriesConfig, video_id: int) -> dict[str, str]:
+    """One option per variety axis, rotated by video id like the structures."""
+    return {axis: opts[video_id % len(opts)] for axis, opts in series.script.variety.items()}
+
+
+def _variety_lines(chosen: dict[str, str]) -> str:
+    """The prompt lines on this video's variety ("" for a series without it: its prompt,
+    and cache keys, stay as they were)."""
+    if not chosen:
+        return ""
+    lines = ["- This video, so it differs from the last ones (where the topic leaves it open):"]
+    lines += [f"  - {axis.replace('_', ' ')}: {option}" for axis, option in chosen.items()]
+    return "\n".join(lines) + "\n"
+
+
 # What a script may claim, by the series kind.
 CONTENT_RULES = {
     "facts": "Only real, checkable facts. List the sources you rely on.",
@@ -130,7 +145,9 @@ def _shot_rules(shots: dict[str, str]) -> str:
     return "\n".join(lines) + "\n"
 
 
-def build_prompts(series: SeriesConfig, topic: str, structure: str) -> tuple[str, str]:
+def build_prompts(
+    series: SeriesConfig, topic: str, structure: str, variety: dict[str, str] | None = None
+) -> tuple[str, str]:
     fmt = series.format
     system = Template((PROMPTS_DIR / "script_system.md").read_text(encoding="utf-8"))
     user = Template((PROMPTS_DIR / "script_user.md").read_text(encoding="utf-8"))
@@ -152,6 +169,7 @@ def build_prompts(series: SeriesConfig, topic: str, structure: str) -> tuple[str
         "content_rule": CONTENT_RULES[series.script.kind],
         "banned_topics": ", ".join(series.script.banned_topics),
         "forbidden": ", ".join(series.visual_bible.forbidden),
+        "variety": _variety_lines(variety or {}),
         "shots": _shot_rules(series.visual_bible.shots),
         "shot_field": '"shot": "...", ' if series.visual_bible.shots else "",
         "setting_rule": SETTING_RULE if series.visual_bible.one_setting else "",
@@ -256,7 +274,8 @@ def script_request(system: str, prompt: str, topic: str, structure: str) -> LlmR
 def run(ctx: StepContext) -> StepResult:
     output = ctx.run_dir / OUTPUT
     structure = choose_structure(ctx.series, ctx.video_id)
-    system, prompt = build_prompts(ctx.series, ctx.topic, structure)
+    variety = choose_variety(ctx.series, ctx.video_id)
+    system, prompt = build_prompts(ctx.series, ctx.topic, structure, variety)
     key = input_hash(
         {
             "step": "script",

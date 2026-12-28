@@ -2,7 +2,9 @@
 
 import json
 import math
+import re
 from dataclasses import replace
+from itertools import pairwise
 
 import pytest
 
@@ -63,7 +65,8 @@ def _llm_answering(text: str) -> FakeLlm:
 
 def _fake_script_dict(ctx: StepContext) -> dict[str, object]:
     structure = script.choose_structure(ctx.series, ctx.video_id)
-    system, prompt = script.build_prompts(ctx.series, ctx.topic, structure)
+    variety = script.choose_variety(ctx.series, ctx.video_id)
+    system, prompt = script.build_prompts(ctx.series, ctx.topic, structure, variety)
     request = LlmRequest(
         task="script",
         system=system,
@@ -442,3 +445,38 @@ def test_words_per_second_sets_the_length_and_the_hook(series: SeriesConfig) -> 
     words = f"{math.ceil(fmt.duration_s.min * 2)} to {math.floor(fmt.duration_s.max * 2)}"
     assert f"- Total length: {words} spoken words" in system
     assert script.hook_word_limit(slow) == math.floor(fmt.hook_max_s * 2) + 1
+
+
+# --- variety -------------------------------------------------------------------------------
+
+
+def test_consecutive_videos_get_different_entities(horror: StepContext) -> None:
+    entities = horror.series.script.variety["entity"]
+
+    picked = [script.choose_variety(horror.series, video_id)["entity"] for video_id in range(20)]
+
+    assert all(a != b for a, b in pairwise(picked))
+    assert set(picked) == set(entities)
+
+
+def test_the_videos_entity_is_in_its_prompt(horror: StepContext, fake_llm: FakeLlm) -> None:
+    script.run(horror)
+
+    chosen = script.choose_variety(horror.series, horror.video_id)["entity"]
+    assert f"\n  - entity: {chosen}\n" in fake_llm.calls[0].system
+    assert "- This video, so it differs from the last ones" in fake_llm.calls[0].system
+
+
+def test_a_series_without_variety_is_not_told_about_it(ctx: StepContext, fake_llm: FakeLlm) -> None:
+    script.run(ctx)
+
+    assert "This video, so it differs" not in fake_llm.calls[0].system
+    assert script.choose_variety(ctx.series, ctx.video_id) == {}
+
+
+def test_no_series_rule_carries_a_lesson_about_a_past_video() -> None:
+    """Lessons belong in the yaml comments: rules reach the prompt word for word, and a
+    line about video 16's sleeping mother put a sleeping mother into video 18."""
+    for series_id in ("analog-horror", "fact-of-day"):
+        rules = load_series(series_id).script.rules
+        assert not [r for r in rules if re.search(r"\bvideo \d+", r, re.IGNORECASE)]
