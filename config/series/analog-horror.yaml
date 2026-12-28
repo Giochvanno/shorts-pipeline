@@ -70,6 +70,10 @@ script:
     - Indoors, describe the walls as bare and plain - posters, calendars and drawings carry
       text.
     - End on a line that makes the viewer glance at something around them.
+  # A second Claude reads the storyboard before any frame is paid for: one rewrite if it
+  # finds a weak hook, needless repeats, an image that misses its line or one that cannot
+  # be drawn (pipeline/director.py). Videos 16-18 had each of these, visible in the text.
+  director: true
   # [YOURS] one entity kind per video, in turn: consecutive videos never share one.
   variety:
     entity:

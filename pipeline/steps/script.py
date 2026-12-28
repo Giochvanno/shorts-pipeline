@@ -15,6 +15,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from pipeline import director
 from pipeline.adapters.llm import LlmRequest
 from pipeline.artifacts import input_hash, is_cached, write_output
 from pipeline.config import SeriesConfig
@@ -22,6 +23,7 @@ from pipeline.steps.base import StepContext, StepError, StepResult
 
 PROMPTS_DIR = Path(__file__).resolve().parents[1] / "prompts"
 OUTPUT = "script.json"
+REVIEW = "storyboard_review.json"  # the director's verdict, when the series has one
 
 # Rough speaking rate used to check length before paying for TTS.
 # The real duration is measured after the voice step.
@@ -295,7 +297,7 @@ def script_request(system: str, prompt: str, topic: str, structure: str) -> LlmR
 
 
 def run(ctx: StepContext) -> StepResult:
-    output = ctx.run_dir / OUTPUT
+    output, review = ctx.run_dir / OUTPUT, ctx.run_dir / REVIEW
     structure = choose_structure(ctx.series, ctx.video_id)
     variety = choose_variety(ctx.series, ctx.video_id)
     system, prompt = build_prompts(ctx.series, ctx.topic, structure, variety)
@@ -307,9 +309,11 @@ def run(ctx: StepContext) -> StepResult:
             "provider": ctx.llm_heavy.provider,
             "model": ctx.llm_heavy.model,
             "revision": ctx.revision,
+            # Only where it is on: other series keep their cache keys.
+            **({"director": director.system_prompt()} if ctx.series.script.director else {}),
         }
     )
-    if is_cached(output, key):
+    if is_cached(output, key) and (not ctx.series.script.director or is_cached(review, key)):
         return StepResult(outputs=(output,), cost_usd=0.0, cached=True)
 
     response = ctx.llm_heavy.complete(script_request(system, prompt, ctx.topic, structure))
@@ -317,6 +321,11 @@ def run(ctx: StepContext) -> StepResult:
     problems = check_script(script, ctx.series, structure)
     if problems:
         raise StepError("script breaks series rules: " + "; ".join(problems), retryable=True)
+    cost = response.cost_usd
+    notes: tuple[str, ...] = ()
+    if ctx.series.script.director:
+        script, spent, notes = _direct(ctx, script, system, prompt, structure, review, key)
+        cost += spent
 
     write_output(
         output,
@@ -325,14 +334,56 @@ def run(ctx: StepContext) -> StepResult:
         {
             "provider": response.provider,
             "model": response.model,
-            "cost_usd": response.cost_usd,
+            "cost_usd": cost,
             "words": script.word_count,
             "estimated_duration_s": round(
                 script.estimated_duration_s(ctx.series.format.words_per_second), 1
             ),
         },
     )
-    return StepResult(outputs=(output,), cost_usd=response.cost_usd, cached=False)
+    outputs = (output, review) if ctx.series.script.director else (output,)
+    return StepResult(outputs=outputs, cost_usd=cost, cached=False, notes=notes)
+
+
+def _direct(
+    ctx: StepContext,
+    draft: Script,
+    system: str,
+    prompt: str,
+    structure: str,
+    review: Path,
+    key: str,
+) -> tuple[Script, float, tuple[str, ...]]:
+    """The director reads the draft; on problems the writer gets one rewrite with them.
+    Returns the script to keep, what the calls cost and a note for the report."""
+    answer = ctx.llm_heavy.complete(director.request(ctx.topic, draft))
+    verdict = director.parse_verdict(answer.text)
+    found = director.problems(verdict, len(draft.scenes))
+    told = director.notes(verdict, len(draft.scenes))
+    cost, final = answer.cost_usd, draft
+    if found:
+        again = director.rewrite_prompt(prompt, draft.model_dump_json(indent=2), found, told)
+        rewritten = ctx.llm_heavy.complete(script_request(system, again, ctx.topic, structure))
+        cost += rewritten.cost_usd
+        final = parse_script(rewritten.text)
+        broken = check_script(final, ctx.series, structure)
+        if broken:
+            raise StepError(
+                "script rewritten for the director breaks series rules: " + "; ".join(broken),
+                retryable=True,
+            )
+    record = {
+        "verdict": verdict.model_dump(),
+        "problems": found,
+        "notes": told,
+        "rewritten": bool(found),
+        "draft": draft.model_dump() if found else None,
+    }
+    info = {"provider": answer.provider, "model": answer.model, "cost_usd": answer.cost_usd}
+    write_output(review, json.dumps(record, indent=2, ensure_ascii=False).encode(), key, info)
+    if not found:
+        return final, cost, ("director: no problems",)
+    return final, cost, (f"director: {len(found)} problem(s), rewritten once: {'; '.join(found)}",)
 
 
 def load(run_dir: Path) -> Script:

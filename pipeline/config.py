@@ -326,6 +326,9 @@ class ScriptConfig(_Strict):
     # rotation by video id, so consecutive videos differ where a model would repeat itself
     # (videos 16-18 drew the same long-necked figure: rules with examples get copied).
     variety: dict[str, list[str]] = Field(default_factory=dict)
+    # A second Claude reads the storyboard before any frame is paid for and the writer gets
+    # one rewrite with what it finds (pipeline/director.py). Subscription credit, no cash.
+    director: bool = False
 
     @property
     def banned_topics(self) -> tuple[str, ...]:

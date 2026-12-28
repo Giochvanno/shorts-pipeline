@@ -129,6 +129,8 @@ def check_config(config_dir: Path) -> int:
             print(f"ok  series/{series_id}.yaml  ({series.title})")
             if series.visual_bible.shots:
                 print(f"    shots: {', '.join(series.visual_bible.shots)}")
+            if series.script.director:
+                print("    director: reads every storyboard before frames are paid for")
             # Honest about settings that do nothing yet.
             mode = series.animation.mode
             print(f"    planned: animation.mode={mode} (the render does not use it yet)")

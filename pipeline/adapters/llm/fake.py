@@ -111,7 +111,24 @@ def fake_package(request: LlmRequest) -> str:
     )
 
 
-DEFAULT_RESPONDERS: Mapping[str, Responder] = {"script": fake_script, "package": fake_package}
+def fake_director(request: LlmRequest) -> str:
+    """A director that finds nothing: tests that need problems pass their own responder."""
+    return json.dumps(
+        {
+            "hook": {"ok": True, "why": "reads at once"},
+            "repeats": [],
+            "mismatches": [],
+            "undrawable": [],
+            "dull": [],
+        }
+    )
+
+
+DEFAULT_RESPONDERS: Mapping[str, Responder] = {
+    "script": fake_script,
+    "package": fake_package,
+    "director": fake_director,
+}
 
 
 class FakeLlm:
