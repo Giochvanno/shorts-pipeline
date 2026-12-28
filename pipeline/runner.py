@@ -143,6 +143,18 @@ class Runner:
     def step_names(self) -> tuple[str, ...]:
         return tuple(name for name, _ in self._steps)
 
+    def _history(self, video_id: int, series_id: str) -> tuple[tuple[int, str], ...]:
+        """Earlier videos of the series whose render is done (the series' memory)."""
+        return tuple(
+            (video.id, video.topic)
+            for video in self._store.videos(series_id)
+            if video.id < video_id
+            and any(
+                s.name == "render" and s.status == StepStatus.DONE
+                for s in self._store.steps(video.id)
+            )
+        )
+
     def create_video(self, series_id: str, topic: str) -> int:
         video_id = self._store.create_video(series_id, topic, self.step_names)
         log.info("video_created", extra={"video_id": video_id, "series": series_id, "topic": topic})
@@ -174,6 +186,7 @@ class Runner:
             on_review=lambda scene, attempt, verdict: self._keep_review(
                 video_id, scene, attempt, verdict
             ),
+            history=self._history(video_id, record.series_id),
         )
         outcomes: list[StepOutcome] = []
         for name, fn in self._steps:

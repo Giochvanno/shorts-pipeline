@@ -748,7 +748,7 @@ def load_scenes(
             missing = [f.name for f in frames if not f.exists()]
             if missing:
                 return f"video {video.id}: not in {folder}: {', '.join(missing)}"
-        bible = load_series(video.series_id).visual_bible
+        bible = load_series(video.series_id).visual_bible.for_video(video.id)
         for n, (scene, frame) in enumerate(zip(script.scenes, frames, strict=True)):
             scenes.append(
                 Scene(
@@ -861,7 +861,8 @@ def compare(
         report.write(f"parallax skipped this run: {type(e).__name__}: {e}\n")
     report.write("waiting for the clips...\n")
     left = wait(items, out, clients, report, wait_s=wait_s, sleep=sleep)
-    style = load_series(channel_series(runs_dir, video_ids[0])).visual_bible.style_prefix.strip()
+    bible = load_series(channel_series(runs_dir, video_ids[0])).visual_bible
+    style = bible.for_video(video_ids[0]).style_prefix.strip()
     review(items, out, reviewer, style, report)
     columns = [PARALLAX, *models]
     labels = ["Parallax", *(profiles[m].label for m in models)]

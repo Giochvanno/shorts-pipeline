@@ -131,6 +131,16 @@ def check_config(config_dir: Path) -> int:
                 print(f"    shots: {', '.join(series.visual_bible.shots)}")
             if series.script.director:
                 print("    director: reads every storyboard before frames are paid for")
+            if series.script.memory is not None:
+                memory = series.script.memory
+                print(
+                    f"    memory: the last {memory.last} finished videos from video"
+                    f" {memory.since_video} on"
+                )
+            if series.visual_bible.moods:
+                print(f"    moods: {len(series.visual_bible.moods)}, one per video in turn")
+            for axis, options in series.script.variety.items():
+                print(f"    variety: {axis} ({len(options)} options)")
             # Honest about settings that do nothing yet.
             mode = series.animation.mode
             print(f"    planned: animation.mode={mode} (the render does not use it yet)")

@@ -37,6 +37,8 @@ class StepContext:
     on_review: Callable[[int, int, FrameVerdict], None] | None = None
     # Bumped by "redo script" / "redo visuals": a new revision means a new cache key.
     revision: int = 0
+    # Earlier finished videos of the same series, oldest first: (video id, topic).
+    history: tuple[tuple[int, str], ...] = ()
 
 
 @dataclass(frozen=True, slots=True)

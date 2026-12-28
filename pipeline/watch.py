@@ -178,7 +178,11 @@ def watch_live(
             (
                 f"scene {n}",
                 visuals.build_image_prompt(
-                    series.visual_bible, scene.visual, scene.lighting, scene.shot, script.setting
+                    series.visual_bible.for_video(video_id),
+                    scene.visual,
+                    scene.lighting,
+                    scene.shot,
+                    script.setting,
                 ),
             )
             for n, scene in enumerate(script.scenes, start=1)
@@ -228,7 +232,11 @@ def watch_replay(out: TextIO, runs_dir: Path, video_id: int) -> int:
             prompts.append((label, str(frame_meta["prompt"])))
         else:
             built = visuals.build_image_prompt(
-                series.visual_bible, scene.visual, scene.lighting, scene.shot, script.setting
+                series.visual_bible.for_video(video.id),
+                scene.visual,
+                scene.lighting,
+                scene.shot,
+                script.setting,
             )
             prompts.append((f"scene {n + 1} (not drawn yet)", built))
     show_image_prompts(out, prompts)

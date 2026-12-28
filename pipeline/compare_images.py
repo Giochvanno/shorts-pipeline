@@ -604,7 +604,7 @@ def compare(
         out.write(f"error  {relit}\n")
         return 2
     series = load_series(video.series_id)
-    bible: VisualBible = series.visual_bible
+    bible: VisualBible = series.visual_bible.for_video(video.id)
     if style:
         bible = bible.model_copy(update={"style_prefix": style})
     if colours:
