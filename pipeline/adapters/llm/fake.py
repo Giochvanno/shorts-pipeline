@@ -119,6 +119,7 @@ def fake_director(request: LlmRequest) -> str:
     return json.dumps(
         {
             "hook": {"ok": True, "why": "reads at once"},
+            "stakes": {"ok": True, "why": "it is coming for the viewer"},
             "repeats": [],
             "mismatches": [],
             "undrawable": [],

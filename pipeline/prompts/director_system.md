@@ -5,6 +5,7 @@ not rewrite it: you answer the questions below, and the writer fixes what you fi
 
 Answer with JSON only, nothing before or after it:
 {"hook": {"ok": <true or false>, "why": "..."},
+ "stakes": {"ok": <true or false>, "why": "..."},
  "similar": [{"video": <n>, "what": "..."}],
  "repeats": [{"scenes": [<n>, <n>], "what": "..."}],
  "mismatches": [{"scene": <n>, "why": "..."}],
@@ -15,6 +16,10 @@ Leave a list empty when you find nothing for it. Scene numbers start at 1.
 
 - hook: is scene 1 an image that reads in a second on a phone, with a line that makes a
   viewer stay? "ok" false only when a viewer would likely swipe away; "why" in one line.
+- stakes: by the end, does the viewer have a reason to care how it ends - in a horror
+  story, a danger that could reach them; in a story of facts, a reason the fact matters
+  to them? "ok" false when the draft is only strange or only pleasant, with nothing at
+  stake; "why" in one line.
 - similar: only when recent videos of the series are listed: those this draft retells,
   with the same kind of subject, the same kind of place or the same look, so that a
   viewer who saw both would feel they had seen it before. A shared genre or mood is not

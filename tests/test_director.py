@@ -164,3 +164,24 @@ def test_an_answer_that_is_not_a_verdict_is_asked_for_again(text: str) -> None:
         director.parse_verdict(text)
 
     assert raised.value.retryable
+
+
+def test_a_storyboard_with_nothing_at_stake_is_rewritten(horror: StepContext) -> None:
+    verdict = _verdict(stakes={"ok": False, "why": "a radio moves about; nothing threatens"})
+    fake = _llm(_drafts(_keep, _new_hook), verdict)
+
+    script.run(replace(horror, llm_heavy=fake))
+
+    assert [c.task for c in fake.calls] == ["script", "director", "script"]
+    assert "- the stakes: a radio moves about; nothing threatens" in fake.calls[2].prompt
+
+
+def test_an_answer_without_stakes_counts_them_as_fine() -> None:
+    verdict = director.parse_verdict('{"hook": {"ok": true}}')
+
+    assert verdict.stakes.ok
+    assert director.problems(verdict, scenes=8) == []
+
+
+def test_the_director_is_asked_about_the_stakes() -> None:
+    assert '"stakes": {"ok"' in director.system_prompt()
