@@ -322,10 +322,25 @@ class ScriptConfig(_Strict):
     angle: str = Field(min_length=1)
     rules: list[str]
     extra_banned_topics: list[str]
+    # Optional axes of variety: axis -> options. Each video gets one option per axis, in
+    # rotation by video id, so consecutive videos differ where a model would repeat itself
+    # (videos 16-18 drew the same long-necked figure: rules with examples get copied).
+    variety: dict[str, list[str]] = Field(default_factory=dict)
 
     @property
     def banned_topics(self) -> tuple[str, ...]:
         return HARD_BANNED_TOPICS + tuple(self.extra_banned_topics)
+
+    @field_validator("variety")
+    @classmethod
+    def _options_per_axis(cls, v: dict[str, list[str]]) -> dict[str, list[str]]:
+        for axis, options in v.items():
+            cleaned = [o.strip() for o in options]
+            if len(cleaned) < 2 or any(not o for o in cleaned):
+                raise ValueError(f"variety.{axis}: at least two options, none empty")
+            if len(set(cleaned)) != len(cleaned):
+                raise ValueError(f"variety.{axis}: an option is listed twice")
+        return {axis: [o.strip() for o in options] for axis, options in v.items()}
 
 
 class VoiceConfig(_Strict):

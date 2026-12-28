@@ -131,7 +131,8 @@ def watch_live(
     clock: Callable[[], float] = time.monotonic,
 ) -> int:
     structure = script_step.choose_structure(series, video_id)
-    system, prompt = script_step.build_prompts(series, topic, structure)
+    variety = script_step.choose_variety(series, video_id)
+    system, prompt = script_step.build_prompts(series, topic, structure, variety)
     show_request(out, llm.model, structure, system, prompt)
 
     _rule(out, "2. Claude writes (live)")
@@ -201,7 +202,8 @@ def watch_replay(out: TextIO, runs_dir: Path, video_id: int) -> int:
         return 2
     series = load_series(video.series_id)
     structure = script_step.choose_structure(series, video.id)
-    system, prompt = script_step.build_prompts(series, video.topic, structure)
+    variety = script_step.choose_variety(series, video.id)
+    system, prompt = script_step.build_prompts(series, video.topic, structure, variety)
     meta = read_meta(run_dir / script_step.OUTPUT) or {}
     out.write(
         f"video {video.id}  {video.series_id}  {video.topic!r}\n"

@@ -5,7 +5,7 @@ Voice and angle
 - Angle: $angle
 - Series rules:
 $rules
-
+${variety}
 Hard limits
 - Total length: $min_words to $max_words spoken words ($min_s-$max_s seconds).
 - $min_scenes to $max_scenes scenes. Scene 1 is the hook: at most $hook_words words.
