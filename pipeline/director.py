@@ -53,6 +53,9 @@ class Similar(_Model):
 
 class Verdict(_Model):
     hook: Hook
+    # Is something at stake for the viewer? Video 21 was a wooden radio that moved about a
+    # bright house: well made, nothing to fear. Missing in an answer: taken as ok.
+    stakes: Hook = Hook(ok=True)
     similar: list[Similar] = Field(default_factory=list)
     repeats: list[Repeat] = Field(default_factory=list)
     mismatches: list[SceneNote] = Field(default_factory=list)
@@ -130,6 +133,8 @@ def problems(verdict: Verdict, scenes: int, remembered: Collection[int] = frozen
     scene the draft does not have, or a video it was not shown, are dropped (the
     director misread the numbers)."""
     found = [] if verdict.hook.ok else [f"scene 1 (the hook): {verdict.hook.why}"]
+    if not verdict.stakes.ok:
+        found.append(f"the stakes: {verdict.stakes.why}")
     found += [
         f"too close to recent video {s.video}: {s.what}"
         for s in verdict.similar
