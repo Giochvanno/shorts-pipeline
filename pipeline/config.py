@@ -379,6 +379,9 @@ class VisualBible(_Strict):
     # so the frames of a video are framed differently (one camera line for all drew six
     # alike frames in video 14). Empty: every frame gets `camera`, as before.
     shots: dict[str, str] = Field(default_factory=dict)
+    # With shots: how often one shot may frame a video, and then never twice in a row
+    # (video 18 used "pov" three times in nine scenes). None: no limit, as before.
+    max_shot_repeats: int | None = Field(default=None, ge=1)
     # True: the script names one place for the whole video ("setting") and every frame
     # gets it, so the frames do not jump between countries (video 15: three kinds of road
     # markings in eight frames). False: each scene describes its own place, as before.
@@ -540,6 +543,22 @@ class SeriesConfig(_Strict):
         if not _SERIES_ID.match(v):
             raise ValueError("id must be kebab-case, e.g. fact-of-day")
         return v
+
+    @model_validator(mode="after")
+    def _shots_can_fill_a_video(self) -> Self:
+        limit, shots = self.visual_bible.max_shot_repeats, self.visual_bible.shots
+        if limit is None:
+            return self
+        if not shots:
+            raise ValueError("visual_bible.max_shot_repeats needs visual_bible.shots")
+        if len(shots) * limit < self.format.scenes.max:
+            raise ValueError(
+                f"{len(shots)} shots used at most {limit} times each cannot frame "
+                f"{self.format.scenes.max:g} scenes: add shots or raise max_shot_repeats"
+            )
+        if len(shots) < 2:
+            raise ValueError("with max_shot_repeats, at least two shots (never twice in a row)")
+        return self
 
     @model_validator(mode="after")
     def _captions_match_palette(self) -> Self:

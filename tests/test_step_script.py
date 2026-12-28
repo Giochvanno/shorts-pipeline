@@ -480,3 +480,56 @@ def test_no_series_rule_carries_a_lesson_about_a_past_video() -> None:
     for series_id in ("analog-horror", "fact-of-day"):
         rules = load_series(series_id).script.rules
         assert not [r for r in rules if re.search(r"\bvideo \d+", r, re.IGNORECASE)]
+
+
+# --- shot repeats ------------------------------------------------------------------------
+
+
+def _with_shots(horror: StepContext, shots: list[str]) -> script.Script:
+    data = _fake_script_dict(horror)
+    scenes = data["scenes"]
+    assert isinstance(scenes, list)
+    data["scenes"] = [scenes[i % len(scenes)] | {"shot": s} for i, s in enumerate(shots)]
+    return script.parse_script(json.dumps(data))
+
+
+@pytest.mark.parametrize(
+    ("shots", "problem"),
+    [
+        (["pov", "wide", "pov", "low", "pov"], "shot 'pov' is used 3 times (at most 2)"),
+        (["wide", "low", "low", "pov"], "scenes 2 and 3 both use shot 'low'"),
+    ],
+)
+def test_a_shot_used_too_often_or_twice_in_a_row_is_refused(
+    horror: StepContext, shots: list[str], problem: str
+) -> None:
+    saved = _with_shots(horror, shots)
+
+    problems = script.check_script(saved, horror.series, saved.structure)
+
+    assert problem in problems
+
+
+def test_shots_within_the_limit_pass(horror: StepContext) -> None:
+    saved = _with_shots(horror, ["pov", "wide", "pov", "low", "detail"])
+
+    problems = script.check_script(saved, horror.series, saved.structure)
+
+    assert not [p for p in problems if "shot" in p]
+
+
+def test_the_limit_is_in_the_prompt_only_where_a_series_sets_it(
+    horror: StepContext, fake_llm: FakeLlm
+) -> None:
+    script.run(horror)
+    unlimited = horror.series.model_copy(
+        update={
+            "visual_bible": horror.series.visual_bible.model_copy(update={"max_shot_repeats": None})
+        }
+    )
+
+    system, _ = script.build_prompts(unlimited, "x", "warning")
+
+    line = "Use each shot at most 2 times in a video, and never the same one twice in a row."
+    assert line in fake_llm.calls[0].system
+    assert "Use each shot" not in system
