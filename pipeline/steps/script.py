@@ -8,6 +8,7 @@ so the runner can ask again instead of passing a broken script downstream.
 import json
 import math
 import re
+from itertools import pairwise
 from pathlib import Path
 from string import Template
 from typing import Literal
@@ -131,7 +132,7 @@ SETTING_RULE = (
 )
 
 
-def _shot_rules(shots: dict[str, str]) -> str:
+def _shot_rules(shots: dict[str, str], max_repeats: int | None = None) -> str:
     """The prompt lines on shots ("" for a series without them: its prompt, and cache
     keys, stay as they were)."""
     if not shots:
@@ -141,6 +142,9 @@ def _shot_rules(shots: dict[str, str]) -> str:
         " and vary it across the video. One of:"
     ]
     lines += [f"    - {name}: {camera}" for name, camera in shots.items()]
+    if max_repeats is not None:
+        times = "once" if max_repeats == 1 else f"at most {max_repeats} times"
+        lines.append(f"  Use each shot {times} in a video, and never the same one twice in a row.")
     lines.append('  Keep camera words out of "visual": the image prompt adds the shot on its own.')
     return "\n".join(lines) + "\n"
 
@@ -170,7 +174,7 @@ def build_prompts(
         "banned_topics": ", ".join(series.script.banned_topics),
         "forbidden": ", ".join(series.visual_bible.forbidden),
         "variety": _variety_lines(variety or {}),
-        "shots": _shot_rules(series.visual_bible.shots),
+        "shots": _shot_rules(series.visual_bible.shots, series.visual_bible.max_shot_repeats),
         "shot_field": '"shot": "...", ' if series.visual_bible.shots else "",
         "setting_rule": SETTING_RULE if series.visual_bible.one_setting else "",
         "setting_field": ' "setting": "...",\n' if series.visual_bible.one_setting else "",
@@ -196,6 +200,24 @@ def parse_script(text: str) -> Script:
             for err in e.errors(include_url=False)
         )
         raise StepError(f"LLM answer is not a valid script: {problems}", retryable=True) from e
+
+
+def _shot_repeats(script: Script, limit: int | None) -> list[str]:
+    """A shot used more often than the series allows, or twice in a row."""
+    if limit is None:
+        return []
+    shots = [scene.shot for scene in script.scenes]
+    problems = [
+        f"shot {shot!r} is used {shots.count(shot)} times (at most {limit})"
+        for shot in dict.fromkeys(s for s in shots if s is not None)
+        if shots.count(shot) > limit
+    ]
+    problems += [
+        f"scenes {i} and {i + 1} both use shot {a!r}"
+        for i, (a, b) in enumerate(pairwise(shots), start=1)
+        if a is not None and a == b
+    ]
+    return problems
 
 
 def check_script(script: Script, series: SeriesConfig, structure: str) -> list[str]:
@@ -240,6 +262,7 @@ def check_script(script: Script, series: SeriesConfig, structure: str) -> list[s
             problems += [
                 f"scene {number} lighting: {p}" for p in visual_problems(scene.lighting, series)
             ]
+    problems += _shot_repeats(script, series.visual_bible.max_shot_repeats)
     return problems
 
 

@@ -65,6 +65,8 @@ script:
     - When the narration speaks to "you", show what you would see, with the pov shot.
     - Anything that comes back is described the same way each time - its make, colour
       and markings.
+    - The same room, object or view is shown at most twice, unless coming back to it is
+      the point of the scene. Every scene shows the viewer something new.
     - Indoors, describe the walls as bare and plain - posters, calendars and drawings carry
       text.
     - End on a line that makes the viewer glance at something around them.
@@ -123,6 +125,13 @@ visual_bible:
     doorway: from a dark hallway through a half-open door, the dark door edge on one side, the room beyond in the upper two thirds of the frame
     detail: a close view of one detail of the subject filling the upper two thirds of the frame, everything around it falling into darkness
     pov: eye level from exactly where the narration puts the viewer, looking straight ahead, the scene in the upper two thirds of the frame, dark below
+    high: from high above the place the scene describes, looking down at the subject in the upper two thirds of the frame, deep shadow below
+    gap: through a narrow gap close to the viewer, its dark edges framing the subject in the upper two thirds of the frame
+    close: eye level and close, the subject filling most of the upper two thirds of the frame, darkness below
+    outside: from outside the building at night, looking in through a lit window at the room in the upper two thirds of the frame, dark wall below
+  # Video 18 used "pov" three times in nine scenes: each shot at most twice, never twice
+  # in a row (checked in code, the script is redone otherwise).
+  max_shot_repeats: 2
   # Every frame gets the script's one setting (video 15: three kinds of road markings and
   # three kinds of cars in eight frames, as if eight places).
   one_setting: true

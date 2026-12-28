@@ -165,6 +165,16 @@ def _set(section: str, key: str, value: Any) -> Mutator:
         pytest.param(_set("voice", "scene_pause_s", 5), "scene_pause_s", id="pause-too-long"),
         pytest.param(_set("voice", "end_pause_s", 4), "end_pause_s", id="hold-too-long"),
         pytest.param(
+            _set("visual_bible", "max_shot_repeats", 2), "needs visual_bible.shots", id="no-shots"
+        ),
+        pytest.param(
+            lambda d: d["visual_bible"].update(
+                {"shots": {"a": "x", "b": "y"}, "max_shot_repeats": 1}
+            ),
+            "cannot frame",
+            id="too-few-shots",
+        ),
+        pytest.param(
             _set("script", "variety", {"entity": ["only one"]}), "at least two", id="variety-one"
         ),
         pytest.param(
@@ -301,7 +311,10 @@ def test_check_config_is_honest_about_planned_settings(
 def test_check_config_lists_a_series_shots(capsys: pytest.CaptureFixture[str]) -> None:
     assert main(["check-config"]) == 0
 
-    assert "    shots: wide, medium, low, doorway, detail, pov\n" in capsys.readouterr().out
+    assert (
+        "    shots: wide, medium, low, doorway, detail, pov, high, gap, close, outside\n"
+        in capsys.readouterr().out
+    )
 
 
 def test_a_scene_gets_its_shots_camera_or_the_default(config_dir: Path) -> None:
