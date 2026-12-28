@@ -480,6 +480,30 @@ class AnimationConfig(_Strict):
     mode: Literal["all", "key", "hook_only"] = "key"
 
 
+_HASHTAG = re.compile(r"^#\w+$")
+MAX_SERIES_HASHTAGS = 5
+
+
+class PackageConfig(_Strict):
+    """The upload text the `package` step writes next to the video (runs/<id>/upload.md):
+    titles, description, hashtags and a pinned comment, in this series' voice."""
+
+    hashtags: list[str] = Field(default_factory=list)  # always used, before the video's own
+    sign_off: str = ""  # the description's last line, e.g. what the channel is
+    title_style: str = ""  # how titles sound here, best with an example that worked
+    disclose_ai: bool = True  # remind the uploader to mark the video as altered or synthetic
+
+    @field_validator("hashtags")
+    @classmethod
+    def _clean_hashtags(cls, v: list[str]) -> list[str]:
+        if len(v) > MAX_SERIES_HASHTAGS:
+            raise ValueError(f"at most {MAX_SERIES_HASHTAGS} series hashtags")
+        for tag in v:
+            if not _HASHTAG.match(tag):
+                raise ValueError(f"hashtag {tag!r}: # and one word, no spaces")
+        return v
+
+
 class SeriesConfig(_Strict):
     id: str
     title: str = Field(min_length=1)
@@ -493,6 +517,7 @@ class SeriesConfig(_Strict):
     look: LookConfig = LookConfig()
     music: MusicConfig
     qa: QaConfig
+    package: PackageConfig = PackageConfig()
 
     @field_validator("id")
     @classmethod

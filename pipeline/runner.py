@@ -34,7 +34,7 @@ from pipeline.config import BudgetConfig, SeriesConfig, load_series
 from pipeline.costs import CASH_LIKE, CREDIT, BudgetExceeded, Ledger, metered
 from pipeline.logs import get_logger
 from pipeline.state import ReviewRecord, StateError, StateStore, StepStatus
-from pipeline.steps import captions, render, script, visuals, voice
+from pipeline.steps import captions, package, render, script, visuals, voice
 from pipeline.steps.base import StepContext, StepError, StepResult
 
 StepFn = Callable[[StepContext], StepResult]
@@ -46,6 +46,7 @@ DEFAULT_STEPS: tuple[tuple[str, StepFn], ...] = (
     ("visuals", visuals.run),
     ("captions", captions.run),
     ("render", render.run),
+    ("package", package.run),
 )
 
 log = get_logger()
@@ -151,6 +152,10 @@ class Runner:
         started = self._clock()
         record = self._store.video(video_id)
         stored = tuple(s.name for s in self._store.steps(video_id))
+        if stored != self.step_names and self.step_names[: len(stored)] == stored:
+            # Made before a new last step existed: it gets that step, still pending.
+            self._store.add_steps(video_id, self.step_names[len(stored) :])
+            stored = self.step_names
         if stored != self.step_names:
             raise StateError(f"video {video_id} has steps {stored}, runner has {self.step_names}")
 

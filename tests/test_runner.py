@@ -19,10 +19,11 @@ from pipeline.adapters.notify.fake import RecordingNotifier
 from pipeline.adapters.registry import Adapters
 from pipeline.adapters.stt.fake import FakeTranscriber
 from pipeline.adapters.tts.fake import FakeTts
+from pipeline.artifacts import write_output
 from pipeline.logs import get_logger, log_to_file
 from pipeline.runner import DEFAULT_STEPS, RetryPolicy, Runner, StepFn
 from pipeline.state import INTERRUPTED, StateError, StateStore, StepStatus
-from pipeline.steps import script, visuals, voice
+from pipeline.steps import render, script, visuals, voice
 from pipeline.steps.base import StepContext, StepError, StepResult
 
 NO_JITTER = RetryPolicy(max_attempts=3, base_delay_s=1.0, max_delay_s=60.0, jitter=0.0)
@@ -209,10 +210,26 @@ def test_crash_mid_step_is_resumed_by_the_next_runner(store: StateStore, tmp_pat
 
 
 def test_step_list_mismatch_is_refused(store: StateStore, tmp_path: Path) -> None:
-    video = _runner(store, tmp_path, {"a": Stub()}).create_video("fact-of-day", "x")
+    video = _runner(store, tmp_path, {"a": Stub(), "b": Stub()}).create_video("fact-of-day", "x")
 
     with pytest.raises(StateError, match="has steps"):
-        _runner(store, tmp_path, {"a": Stub(), "b": Stub()}).run_video(video)
+        _runner(store, tmp_path, {"b": Stub(), "a": Stub()}).run_video(video)
+
+
+def test_a_video_made_before_a_new_last_step_gets_it(store: StateStore, tmp_path: Path) -> None:
+    """Videos made before the package step existed can still be resumed: the new step is
+    added at the end, pending, and runs after the done ones are skipped."""
+    first = Stub()
+    video = _runner(store, tmp_path, {"a": first}).create_video("fact-of-day", "x")
+    _runner(store, tmp_path, {"a": first}).run_video(video)
+    added = Stub()
+
+    report = _runner(store, tmp_path, {"a": first, "b": added}).run_video(video)
+
+    assert [s.name for s in store.steps(video)] == ["a", "b"]
+    assert all(s.status == StepStatus.DONE for s in store.steps(video))
+    assert (first.calls, added.calls) == (1, 1)
+    assert report.status == StepStatus.DONE
 
 
 def test_backoff_grows_is_capped_and_jittered() -> None:
@@ -260,6 +277,8 @@ def test_real_steps_run_and_a_rerun_pays_nothing(store: StateStore, tmp_path: Pa
         # Real render is covered in test_step_render; here only its inputs matter.
         frames = visuals.frame_paths(ctx.run_dir, len(script.load(ctx.run_dir).scenes))
         voice.voice_file(ctx.run_dir)
+        # A stand-in video for the package step after it.
+        write_output(ctx.run_dir / render.OUTPUT, b"video", "stub", {"duration_s": 30.0})
         return StepResult(outputs=tuple(frames), cost_usd=0.0, cached=False)
 
     steps = dict(DEFAULT_STEPS)
@@ -274,10 +293,20 @@ def test_real_steps_run_and_a_rerun_pays_nothing(store: StateStore, tmp_path: Pa
 
     assert isinstance(adapters.llm_heavy, FakeLlm)
     assert isinstance(adapters.tts, FakeTts)
-    calls_before = (len(adapters.llm_heavy.calls), len(adapters.tts.calls))
+    assert isinstance(adapters.llm_light, FakeLlm)
+    assert (tmp_path / "runs" / str(video) / "upload.md").exists()
+    calls_before = (
+        len(adapters.llm_heavy.calls),
+        len(adapters.tts.calls),
+        len(adapters.llm_light.calls),
+    )
     store.reset_from(video, "script")  # e.g. a rerun after a crash or a manual reset
     rerun = runner.run_video(video)
 
     assert rerun.status == StepStatus.DONE
     assert all(o.cached for o in rerun.steps if o.step != "render")
-    assert (len(adapters.llm_heavy.calls), len(adapters.tts.calls)) == calls_before
+    assert (
+        len(adapters.llm_heavy.calls),
+        len(adapters.tts.calls),
+        len(adapters.llm_light.calls),
+    ) == calls_before

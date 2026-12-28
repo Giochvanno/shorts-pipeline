@@ -275,6 +275,17 @@ class StateStore:
             )
         return video_id
 
+    def add_steps(self, video_id: int, steps: Sequence[str]) -> None:
+        """Append pending steps to a video made before they existed (a new last step)."""
+        current = [s.name for s in self.steps(video_id)]
+        if set(current) & set(steps) or len(set(steps)) != len(steps):
+            raise ValueError(f"video {video_id} already has some of {list(steps)}")
+        with self._conn:
+            self._conn.executemany(
+                "INSERT INTO steps (video_id, name, position) VALUES (?, ?, ?)",
+                [(video_id, name, len(current) + i) for i, name in enumerate(steps)],
+            )
+
     def video(self, video_id: int) -> VideoRecord:
         row = self._conn.execute("SELECT * FROM videos WHERE id = ?", (video_id,)).fetchone()
         if row is None:

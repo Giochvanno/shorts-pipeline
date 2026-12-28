@@ -95,7 +95,23 @@ def fake_script(request: LlmRequest) -> str:
     )
 
 
-DEFAULT_RESPONDERS: Mapping[str, Responder] = {"script": fake_script}
+def fake_package(request: LlmRequest) -> str:
+    topic = request.tags.get("topic", "this video")
+    return json.dumps(
+        {
+            "titles": [
+                f"Nobody tells you this about {topic}"[:80],
+                f"The truth about {topic}"[:80],
+                f"Watch this before you think about {topic} again"[:80],
+            ],
+            "description": f"A short story about {topic}.\nWatch it to the end.",
+            "hashtags": ["#shorts"],
+            "pinned_comment": "Did you see it coming?",
+        }
+    )
+
+
+DEFAULT_RESPONDERS: Mapping[str, Responder] = {"script": fake_script, "package": fake_package}
 
 
 class FakeLlm:
