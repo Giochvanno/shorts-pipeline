@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import math
 
-from engine import INK, capsule, circle, ellipse, line, part, poly
+import numpy as np
+from engine import INK, _curve, capsule, circle, ellipse, line, part, poly
 
 SKIN = (0.93, 0.84, 0.76)
 HAIR = (0.13, 0.11, 0.11)
@@ -69,7 +70,9 @@ def fk(pose, s=1.0):
         j[f"hand_a_{side}"] = a3
         h1 = pose[f"hip_{side}"]
         h2 = h1 + pose[f"kn_{side}"]
-        j[f"knee_{side}"] = add(j["pelvis"], d(h1, b["thigh"]))
+        # the hips sit a little apart, so the legs never grow from one point and cross like an X
+        j[f"hip_{side}"] = (4 * s, 0.0) if side == "n" else (-5 * s, -3 * s)
+        j[f"knee_{side}"] = add(j[f"hip_{side}"], d(h1, b["thigh"]))
         j[f"ankle_{side}"] = add(j[f"knee_{side}"], d(h2, b["shin"]))
         j[f"toe_{side}"] = add(j[f"ankle_{side}"], d(h2 + 90 + pose[f"an_{side}"], b["foot"]))
     return j
@@ -81,12 +84,122 @@ def leg_height(pose, s=1.0):
     return max(j["ankle_n"][1], j["ankle_f"][1], j["toe_n"][1], j["toe_f"][1]) + 20 * s
 
 
+def _cr(points, samples=8):
+    """Sample a Catmull-Rom curve through the points (open), returns (n, 2) and the joint index
+    position of every sample (for interpolating per-joint values)."""
+    p = np.asarray(points, float)
+    ext = np.vstack([2 * p[0] - p[1], p, 2 * p[-1] - p[-2]])
+    out, where = [], []
+    for i in range(len(p) - 1):
+        p0, p1, p2, p3 = ext[i], ext[i + 1], ext[i + 2], ext[i + 3]
+        for k in range(samples):
+            t = k / samples
+            t2, t3 = t * t, t * t * t
+            out.append(
+                0.5
+                * (
+                    2 * p1
+                    + (p2 - p0) * t
+                    + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t2
+                    + (3 * p1 - p0 - 3 * p2 + p3) * t3
+                )
+            )
+            where.append(i + t)
+    out.append(p[-1])
+    where.append(len(p) - 1)
+    return np.array(out), np.array(where)
+
+
+def ribbon(c, joints, widths, samples=8):
+    """One continuous limb through its joints (no capsule seams at the elbow or knee),
+    with a full width at every joint and round ends."""
+    q, where = _cr(joints, samples)
+    w = np.interp(where, np.arange(len(widths)), widths)
+    tang = np.gradient(q, axis=0)
+    tl = np.hypot(tang[:, 0], tang[:, 1]) + 1e-9
+    n = np.stack([-tang[:, 1] / tl, tang[:, 0] / tl], axis=1)
+    left = q + n * w[:, None] / 2
+    right = q - n * w[:, None] / 2
+    c.new_sub_path()
+    c.move_to(*left[0])
+    for pt in left[1:]:
+        c.line_to(*pt)
+    a1 = math.atan2(n[-1, 1], n[-1, 0])
+    c.arc_negative(q[-1, 0], q[-1, 1], w[-1] / 2, a1, a1 - math.pi)
+    for pt in right[::-1][1:]:
+        c.line_to(*pt)
+    a0 = math.atan2(n[0, 1], n[0, 0])
+    c.arc_negative(q[0, 0], q[0, 1], w[0] / 2, a0 - math.pi, a0 - 2 * math.pi)
+    c.close_path()
+
+
+def framed(origin, up, length, pts):
+    """Points given as (forward, up) in units of length, in a frame whose up axis is `up`."""
+    ux, uy = up
+    fx, fy = -uy, ux
+    ox, oy = origin
+    return np.array(
+        [(ox + (f * fx + h * ux) * length, oy + (f * fy + h * uy) * length) for f, h in pts]
+    )
+
+
+TORSO = [
+    (-0.17, 1.02),
+    (-0.27, 0.93),
+    (-0.30, 0.62),
+    (-0.27, 0.30),
+    (-0.26, 0.02),
+    (-0.20, -0.1),
+    (0.18, -0.1),
+    (0.25, 0.04),
+    (0.29, 0.30),
+    (0.27, 0.62),
+    (0.22, 0.90),
+    (0.10, 1.0),
+]
+HOOD = [(-0.04, 1.06), (-0.2, 1.13), (-0.33, 1.02), (-0.33, 0.86), (-0.2, 0.84), (-0.08, 0.94)]
+HEAD = [
+    (-90, 1.0),
+    (-135, 1.01),
+    (180, 0.99),
+    (140, 0.93),
+    (112, 0.86),
+    (80, 0.97),
+    (48, 1.06),
+    (18, 1.02),
+    (-20, 1.0),
+    (-55, 1.0),
+]
+FOOT = [
+    (-0.22, -0.2),
+    (-0.3, 0.08),
+    (-0.16, 0.32),
+    (0.5, 0.36),
+    (1.06, 0.18),
+    (1.0, -0.16),
+    (0.5, -0.3),
+    (0.06, -0.36),
+]
+
+
+def closed_curve(c, pts):
+    _curve(c, np.asarray(pts, float), True)
+
+
 class Character:
     def __init__(
-        self, hoodie=HOODIE, hair=HAIR, skin=SKIN, pants=PANTS, socks=SOCKS, hair_style="short"
+        self,
+        hoodie=HOODIE,
+        hair=HAIR,
+        skin=SKIN,
+        pants=PANTS,
+        socks=SOCKS,
+        hair_style="short",
+        organic=False,
     ):
         self.hoodie, self.hair, self.skin, self.pants, self.socks = hoodie, hair, skin, pants, socks
         self.hair_style = hair_style
+        self.organic = organic  # curved silhouettes and folds instead of capsules
 
     def draw(self, c, pose, x, y, s=1.0, facing=1, light=(7, -5), hand_item=None, silhouette=False):
         """Draw the character with its pelvis at (x, y). hand_item(c, hand_xy, angle_deg) is drawn
@@ -115,9 +228,40 @@ class Character:
                 j[f"wrist_{side}"],
                 j[f"hand_{side}"],
             )
-            P(lambda c: capsule(c, sh, 25 * s, el, 21 * s), tuple(v * k for v in self.hoodie))
-            P(lambda c: capsule(c, el, 21 * s, wr, 19 * s), tuple(v * k for v in self.hoodie))
-            P(lambda c: capsule(c, wr, 14 * s, hd, 17 * s), tuple(v * k for v in self.skin))
+            if self.organic:
+                cuff = (wr[0] + (el[0] - wr[0]) * 0.12, wr[1] + (el[1] - wr[1]) * 0.12)
+                P(lambda c: capsule(c, wr, 13 * s, hd, 17 * s), tuple(v * k for v in self.skin))
+                P(
+                    lambda c: ribbon(c, [sh, el, cuff], [54 * s, 44 * s, 42 * s]),
+                    tuple(v * k for v in self.hoodie),
+                )
+                if not silhouette:  # cuff seam and a crease inside the elbow
+                    dx, dy = el[0] - wr[0], el[1] - wr[1]
+                    ln = math.hypot(dx, dy) or 1.0
+                    nx, ny = -dy / ln * 19 * s, dx / ln * 19 * s
+                    cx_, cy_ = cuff[0] + dx / ln * 12 * s, cuff[1] + dy / ln * 12 * s
+                    line(c, [(cx_ + nx, cy_ + ny), (cx_ - nx, cy_ - ny)], 2.6 * s, INK, 0.75)
+                    bend = pose[f"el_{side}"]
+                    if bend > 35:
+                        for f in (0.55, 0.85):
+                            q0 = (el[0] + nx * f * 0.6, el[1] + ny * f * 0.6)
+                            line(
+                                c,
+                                [q0, (q0[0] - dx / ln * 14 * s, q0[1] - dy / ln * 14 * s)],
+                                2.2 * s,
+                                INK,
+                                0.55,
+                            )
+            else:
+                P(
+                    lambda c: capsule(c, sh, 25 * s, el, 21 * s),
+                    tuple(v * k for v in self.hoodie),
+                )
+                P(
+                    lambda c: capsule(c, el, 21 * s, wr, 19 * s),
+                    tuple(v * k for v in self.hoodie),
+                )
+                P(lambda c: capsule(c, wr, 14 * s, hd, 17 * s), tuple(v * k for v in self.skin))
             a = j[f"hand_a_{side}"]
             th = add(wr, d(a + 55, 22 * s))
             P(
@@ -126,23 +270,56 @@ class Character:
             )
 
         def leg(side, k):
-            pv, kn, an, to = j["pelvis"], j[f"knee_{side}"], j[f"ankle_{side}"], j[f"toe_{side}"]
-            P(lambda c: capsule(c, pv, 36 * s, kn, 29 * s), tuple(v * k for v in self.pants))
-            P(lambda c: capsule(c, kn, 29 * s, an, 22 * s), tuple(v * k for v in self.pants))
-            P(lambda c: capsule(c, an, 20 * s, to, 17 * s), tuple(v * k for v in self.socks))
+            pv, kn, an, to = (
+                j[f"hip_{side}"],
+                j[f"knee_{side}"],
+                j[f"ankle_{side}"],
+                j[f"toe_{side}"],
+            )
+            if self.organic:
+                fl = math.hypot(to[0] - an[0], to[1] - an[1]) or 1.0
+                ux, uy = (to[0] - an[0]) / fl, (to[1] - an[1]) / fl  # heel -> toe
+                vx, vy = -uy, ux  # towards the sole
+                foot = [
+                    (an[0] + (f * ux + h * vx) * fl, an[1] + (f * uy + h * vy) * fl)
+                    for f, h in FOOT
+                ]
+                P(lambda c: closed_curve(c, foot), tuple(v * k for v in self.socks))
+                hem = (an[0] + (kn[0] - an[0]) * 0.1, an[1] + (kn[1] - an[1]) * 0.1)
+                P(
+                    lambda c: ribbon(c, [pv, kn, hem], [74 * s, 58 * s, 50 * s]),
+                    tuple(v * k for v in self.pants),
+                )
+            else:
+                P(lambda c: capsule(c, pv, 36 * s, kn, 29 * s), tuple(v * k for v in self.pants))
+                P(lambda c: capsule(c, kn, 29 * s, an, 22 * s), tuple(v * k for v in self.pants))
+                P(lambda c: capsule(c, an, 20 * s, to, 17 * s), tuple(v * k for v in self.socks))
 
         arm("f", far)
         leg("f", far)
         # torso: the hoodie, with the hood bunched behind the neck
         up = 180 - pose["lean"]
         hood = add(j["chest"], d(up - 90, -34 * s))
-        P(
-            lambda c: ellipse(
-                c, hood[0], hood[1] + 6 * s, 44 * s, 30 * s, math.radians(pose["lean"])
-            ),
-            self.hoodie,
-        )
-        P(lambda c: capsule(c, j["pelvis"], 60 * s, j["chest"], 64 * s), self.hoodie)
+        if self.organic:
+            ux, uy = d(up, 1.0)
+            L = BONE["spine"] * s
+            P(lambda c: closed_curve(c, framed(j["pelvis"], (ux, uy), L, HOOD)), self.hoodie)
+            P(lambda c: closed_curve(c, framed(j["pelvis"], (ux, uy), L, TORSO)), self.hoodie)
+            if not silhouette:  # the rib at the hem, and folds where the body bends
+                hem = framed(j["pelvis"], (ux, uy), L, [(-0.24, 0.03), (0.0, 0.0), (0.22, 0.05)])
+                line(c, list(map(tuple, hem)), 2.6 * s, INK, 0.7)
+                if pose["lean"] > 8:
+                    for f0, h0 in ((0.27, 0.36), (0.25, 0.22)):
+                        fold = framed(j["pelvis"], (ux, uy), L, [(f0, h0), (f0 - 0.09, h0 + 0.01)])
+                        line(c, list(map(tuple, fold)), 2.2 * s, INK, 0.55)
+        else:
+            P(
+                lambda c: ellipse(
+                    c, hood[0], hood[1] + 6 * s, 44 * s, 30 * s, math.radians(pose["lean"])
+                ),
+                self.hoodie,
+            )
+            P(lambda c: capsule(c, j["pelvis"], 60 * s, j["chest"], 64 * s), self.hoodie)
         if not silhouette:
             # pocket seam and the drawstrings (they swing: secondary motion)
             pk0 = add(j["pelvis"], d(up, 40 * s))
@@ -198,7 +375,14 @@ class Character:
                 4.5 * s,
                 0.7,
             )
-        part(c, lambda c: circle(c, 0, 0, R), self.skin, lt, 4.5 * s, 0.62)
+        if self.organic:
+            head = [
+                (math.cos(math.radians(a)) * R * r, math.sin(math.radians(a)) * R * r)
+                for a, r in HEAD
+            ]
+            part(c, lambda c: closed_curve(c, head), self.skin, lt, 4.5 * s, 0.62)
+        else:
+            part(c, lambda c: circle(c, 0, 0, R), self.skin, lt, 4.5 * s, 0.62)
         # nose bump (covers the head outline where it sits)
         nx, ny, nr = 0.95 * R, 0.1 * R, 0.15 * R
         c.new_path()
@@ -296,11 +480,15 @@ def walk_pose(phase, amp, base=None):
     a = 17.5 * amp
     p["hip_n"] = a * sp
     p["hip_f"] = -a * sp
-    # the knee bends while the leg swings forward (cos > 0 for the near leg)
-    p["kn_n"] = -(4 + 42 * max(0.0, cp)) * amp - 2
-    p["kn_f"] = -(4 + 42 * max(0.0, -cp)) * amp - 2
-    p["an_n"] = -8 * max(0.0, -cp) * amp
-    p["an_f"] = -8 * max(0.0, cp) * amp
+    # The knee bends while the leg swings forward, peaking a little before the legs pass, so the
+    # swinging foot travels under the body instead of kicking back behind it. During the swing
+    # the toes lift (no pointed feet); at the end of the stance they push off.
+    flex_n = max(0.0, math.cos(phase - 0.45)) ** 1.4
+    flex_f = max(0.0, -math.cos(phase - 0.45)) ** 1.4
+    p["kn_n"] = -(4 + 30 * flex_n) * amp - 2
+    p["kn_f"] = -(4 + 30 * flex_f) * amp - 2
+    p["an_n"] = (16 * flex_n - 8 * max(0.0, -cp) * (1 - flex_n)) * amp
+    p["an_f"] = (16 * flex_f - 8 * max(0.0, cp) * (1 - flex_f)) * amp
     p["sh_n"] = 6 - 16 * sp * amp
     p["sh_f"] = 6 + 16 * sp * amp
     p["el_n"] = 18 + 10 * max(0.0, -sp) * amp

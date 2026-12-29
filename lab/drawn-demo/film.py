@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import itertools
 import math
+import os
 import subprocess
 import sys
 from multiprocessing import Pool
@@ -19,10 +20,12 @@ from engine import (
     Post,
     W,
     back_out,
+    begin_frame,
     cairo,
     capsule,
     circle,
     clamp,
+    contact,
     decay_osc,
     ease_in,
     ease_out,
@@ -47,6 +50,10 @@ from engine import (
 )
 from rig import REST, SKIN, Character, bob, fk, walk_pose
 
+# LOOK=sketch: the hand-drawn treatment, contact shadows and captions in the Shorts safe area.
+NEW_LOOK = os.environ.get("LOOK") == "sketch"
+SAFE_TOP = 250  # the Shorts header covers the top ~11.5% of the frame
+
 DUR = 29.0
 HERE = Path(__file__).resolve().parent
 OUT = HERE / "out"
@@ -65,7 +72,7 @@ WHITE_T = (236, 236, 238)
 RED_T = (225, 60, 55)
 GREY_T = (175, 178, 188)
 
-hero = Character()
+hero = Character(organic=NEW_LOOK)
 
 
 def cam(c, z, cx, cy, rot=0.0, shake=(0.0, 0.0)):
@@ -241,6 +248,10 @@ def draw_living_room(c, t):
         line(c, [(0, y), (W, y)], 2, (0.18, 0.14, 0.12), 0.6)
         y += gap
         gap *= 1.32
+    if NEW_LOOK:  # contact shadows ground the furniture
+        contact(c, 387, 1360, 250, 18, 0.6)
+        contact(c, 765, 1344, 170, 12, 0.5)
+        contact(c, 90, 1347, 62, 9, 0.55)
     # window with the moon and a bare branch
     c.set_source_rgb(0.22, 0.22, 0.26)
     rrect(c, 70, 488, 270, 400, 6)
@@ -318,9 +329,13 @@ def draw_living_room(c, t):
     for k, (dx, h, rot) in enumerate(
         ((0, 150, -0.35), (20, 190, 0.05), (40, 140, 0.4), (10, 120, -0.6))
     ):
-        ellipse(c, 75 + dx + math.sin(rot) * h * 0.5, 1230 - h * 0.5, 26, h * 0.5, rot)
-        c.set_source_rgb(0.16 + k * 0.02, 0.26, 0.20)
-        c.fill()
+        leaf = (75 + dx + math.sin(rot) * h * 0.5, 1230 - h * 0.5, 26, h * 0.5, rot)
+        if NEW_LOOK:
+            part(c, lambda c, lf=leaf: ellipse(c, *lf), (0.22 + k * 0.02, 0.34, 0.26), (4, -3), 2.5)
+        else:
+            ellipse(c, *leaf)
+            c.set_source_rgb(0.16 + k * 0.02, 0.26, 0.20)
+            c.fill()
     part(
         c,
         lambda c: poly(c, [(40, 1240), (140, 1240), (128, 1345), (52, 1345)]),
@@ -420,6 +435,10 @@ def s1_frame(t):
         phone_side(k, lit)
         k.restore()
 
+    if NEW_LOOK:
+        for side in ("n", "f"):
+            fx = S1_PELVIS[0] + (j[f"ankle_{side}"][0] + j[f"toe_{side}"][0]) / 2
+            contact(c, fx, 1350, 62, 10, 0.5)
     hero.draw(
         c,
         p,
@@ -432,7 +451,8 @@ def s1_frame(t):
     cam(lm.c, z, cx, cy, 0, sh)
     s1_light(t, lm, (phone_xy[0] - 30, phone_xy[1]), lit)
     frame = lm.apply(frame)
-    put_text(frame, "2:14 AM.", TYPE, WHITE_T, W / 2, 210, shown=typed(t, 0.4, 14))
+    cap_y = SAFE_TOP + 40 if NEW_LOOK else 210
+    put_text(frame, "2:14 AM.", TYPE, WHITE_T, W / 2, cap_y, shown=typed(t, 0.4, 14))
     return frame, {}
 
 
@@ -825,6 +845,12 @@ def s3_frame(t):
     p, ph, amp = s3_pose(t)
     x = s3_at(t, S3_X)
     pel_y = FEET_Y - 400 * S3_SCALE - 16 + bob(ph, amp)
+    if NEW_LOOK:  # a contact shadow under each foot, fainter as the foot lifts
+        jj = fk(p, S3_SCALE)
+        for side in ("n", "f"):
+            fx = x + (jj[f"ankle_{side}"][0] + jj[f"toe_{side}"][0]) / 2
+            lift = FEET_Y - (pel_y + max(jj[f"ankle_{side}"][1], jj[f"toe_{side}"][1])) - 18
+            contact(c, fx, FEET_Y + 4, 70, 12, 0.55 * clamp(1 - lift / 60, 0.2, 1))
     hero.draw(c, p, x, pel_y, S3_SCALE, light=(9, -4))
     # a foreground door frame slides past faster than the hall (parallax)
     c.save()
@@ -876,7 +902,8 @@ def s3_frame(t):
         )
     frame = lm.apply(frame)
     if t >= 10.9:
-        put_text(frame, "she knocked again.", TYPE, WHITE_T, W / 2, 230, shown=typed(t, 10.9, 18))
+        cap_y = SAFE_TOP + 40 if NEW_LOOK else 230
+        put_text(frame, "she knocked again.", TYPE, WHITE_T, W / 2, cap_y, shown=typed(t, 10.9, 18))
     return frame, {"chroma": 3 if knock > 0 else 0}
 
 
@@ -1785,6 +1812,7 @@ def frame_at(i):
     if POST is None:
         POST = Post()
     t = i / FPS
+    begin_frame(t, NEW_LOOK)
     for _name, a, b, fn in SHOTS:
         if a <= t < b:
             img, fx = fn(t)
