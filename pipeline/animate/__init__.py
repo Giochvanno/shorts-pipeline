@@ -7,6 +7,7 @@ The parts (ported from the `lab/drawn-demo` experiment, with types and tests):
     ink      how shapes are filled and outlined: clean vector, or the hand-drawn look
     light    light maps drawn at quarter size and multiplied into the frame
     rig      a cut-out character: bones, kinematics, poses, a walk cycle
+    places   rooms drawn in the same ink: options, state, named spots, their lights
     text     typed captions and screen text, and the Shorts safe area
     post     grain, vignette, paper, colour shifts, glitches, flashes, fades
     encode   frames to an H.264 file through FFmpeg

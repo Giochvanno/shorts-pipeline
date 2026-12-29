@@ -4,7 +4,16 @@ import math
 
 import pytest
 
-from pipeline.animate.rig import BONE, REST, bob, fk, foot_outline, ik_arm, walk_pose
+from pipeline.animate.rig import (
+    BONE,
+    REST,
+    bob,
+    fk,
+    foot_outline,
+    ik_arm,
+    standing_pelvis,
+    walk_pose,
+)
 from pipeline.animate.timing import Pose
 
 PHASES = [k * math.pi / 12 for k in range(24)]
@@ -96,3 +105,13 @@ def test_the_hips_sit_apart_so_the_legs_never_cross_at_one_point() -> None:
     j = fk(REST).joints
 
     assert j["hip_n"] != j["hip_f"]
+
+
+def test_standing_pelvis_puts_the_soles_on_the_floor() -> None:
+    for s in (1.0, 1.04, 0.6):
+        y = standing_pelvis(1478, s)
+        j = fk(REST, s).joints
+        soles = [
+            y + py for side in "nf" for _, py in foot_outline(j[f"ankle_{side}"], j[f"toe_{side}"])
+        ]
+        assert max(soles) == pytest.approx(1478)

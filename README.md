@@ -15,8 +15,9 @@ An AI pipeline that turns an idea into a ready-to-publish YouTube Short.
   upload text (titles, description, hashtags, pinned comment) next to the video.
 - **In progress:** drawn videos, a second renderer: frames drawn in code (a jointed character,
   light maps, a hand-drawn ink look) from a storyboard the model writes
-  ([decision](docs/decisions/drawn-renderer.md)). The foundation is built and tested; the
-  channel's first animated Short came out of `lab/drawn-demo/`.
+  ([decision](docs/decisions/drawn-renderer.md)). The foundation and the first places
+  (rooms drawn in code, with state and named spots) are built and tested; the channel's
+  first animated Short came out of `lab/drawn-demo/`.
 - **Planned:** animated scenes (the video adapter and the parallax are built and tested, the
   render does not call them yet), recurring creatures and places, long videos assembled from
   parts, upload. Until then a person watches the video and uploads it.
@@ -118,6 +119,8 @@ pipeline/            core library
   animate/           drawn videos: shapes, ink (clean or hand-drawn: wobble, line boil, brush
                      weight, hatching), light maps, a jointed character with IK and a walk,
                      text and the Shorts safe area, post (grain, paper, glitch), encoding
+    places/          the rooms drawn stories happen in (living room, hallway, bedroom):
+                     options per video, state per frame (knocks, a door ajar), named spots
   config.py          typed config schema; hard rules live in code, not YAML
   state.py           SQLite: step statuses (paused_budget too), restart where it stopped, crash recovery,
                      every frame review with its reasons (counted by status)

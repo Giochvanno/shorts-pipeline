@@ -141,6 +141,20 @@ def foot_outline(ankle: Point, toe: Point) -> list[Point]:
     return [(ankle[0] + (f * ux + h * vx) * fl, ankle[1] + (f * uy + h * vy) * fl) for f, h in FOOT]
 
 
+def standing_pelvis(feet_y: float, s: float = 1.0) -> float:
+    """The pelvis height that puts a character standing at rest with its soles on feet_y."""
+    return feet_y - _STAND * s
+
+
+def _stand_height() -> float:
+    j = fk(REST).joints
+    soles = [y for side in "nf" for _, y in foot_outline(j[f"ankle_{side}"], j[f"toe_{side}"])]
+    return max(soles)
+
+
+_STAND = _stand_height()
+
+
 @dataclass
 class Character:
     hoodie: RGB = HOODIE
