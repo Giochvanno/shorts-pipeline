@@ -6,9 +6,14 @@ readme = "README.md"
 requires-python = ">=3.12"
 # Runtime dependencies are added step by step, only when a step needs them.
 dependencies = [
+    # drawn videos: vector drawing. Same cairo API from two packages: pycairo ships Windows
+    # wheels with cairo inside; cairocffi is pure Python over the system's libcairo (Linux).
+    "cairocffi>=1.7; sys_platform != 'win32'",
     "numpy>=2.0",                      # parallax: depth maps and pixel maps
     "onnxruntime>=1.20",               # parallax: the depth model on the CPU
-    "opencv-python-headless>=4.10",    # parallax: remapping frames
+    "opencv-python-headless>=4.10",    # parallax: remapping frames; drawn videos: post
+    "pillow>=11.0",                    # drawn videos: text in frames
+    "pycairo>=1.26; sys_platform == 'win32'",
     "pydantic>=2.14",
     "pyyaml>=6.0",
 ]
@@ -58,7 +63,8 @@ files = ["pipeline", "tests"]
 plugins = ["pydantic.mypy"]
 
 [[tool.mypy.overrides]]
-module = ["faster_whisper", "faster_whisper.*", "onnxruntime"]  # untyped, or absent in CI
+# untyped, or absent in CI (pycairo is installed on Windows only, cairocffi has no types)
+module = ["faster_whisper", "faster_whisper.*", "onnxruntime", "cairo", "cairocffi"]
 ignore_missing_imports = true
 
 # --- Tests ------------------------------------------------------------------

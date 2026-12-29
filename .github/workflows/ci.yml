@@ -65,6 +65,17 @@ jobs:
         timeout-minutes: 10
         run: choco install ffmpeg -y --no-progress
       - run: ffmpeg -version && ffprobe -version
+      - name: Ensure libcairo (Linux)
+        if: runner.os == 'Linux'
+        timeout-minutes: 5
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        # The drawn renderer draws with cairocffi over the system's libcairo (the runner image
+        # usually has it already); on Windows pycairo brings its own cairo.
+        run: |
+          if ldconfig -p | grep -q 'libcairo\.so\.2'; then echo "libcairo present"; exit 0; fi
+          timeout 60 sudo apt-get update -qq
+          timeout 150 sudo apt-get install -y -qq --no-install-recommends libcairo2
       - uses: astral-sh/setup-uv@v7
         with:
           enable-cache: true
