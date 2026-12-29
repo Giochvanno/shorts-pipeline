@@ -14,7 +14,7 @@ from typing import ClassVar, Literal
 from pipeline.animate.canvas import RGB, SHORTS, Ctx, darker
 from pipeline.animate.ink import Ink, contact, glow, vgrad
 from pipeline.animate.light import LightMap
-from pipeline.animate.places.base import Control, Place, Spot, State
+from pipeline.animate.places.base import Control, Place, Spot, State, path
 from pipeline.animate.shapes import circle, closed_curve, ellipse, poly, rrect
 
 H = SHORTS.height
@@ -23,6 +23,7 @@ DOOR_X0, DOOR_X1, DOOR_TOP = 50, 290, 560
 WINDOW = (606, 486, 278, 358)  # the glass: x, y, w, h
 GAP_X = 1172  # where the wardrobe's doors meet
 LAMP = (395, 1035)
+FEET = (118, 188)  # the two shadows under the bedroom door
 EYES_GAP = 0.35  # the wardrobe gap, as a state, wide enough to show the eyes
 PHONE = (448, 1142)
 Wallpaper = Literal["plain", "stripes", "dots"]
@@ -38,9 +39,13 @@ class Bedroom(Place):
     )
     spots: ClassVar[Mapping[str, Spot]] = {
         "bed": Spot(880, 1160, "sit", "on the end of the bed", facing=1),
-        "door": Spot(170, 1440, note="by the bedroom door"),
+        "by_door": Spot(170, 1440, note="standing by the bedroom door"),
         "center": Spot(700, 1440, note="the middle of the room"),
-        "closet": Spot(930, 1440, note="in front of the wardrobe, facing it"),
+        "by_closet": Spot(930, 1440, note="in front of the wardrobe, facing it"),
+        "door": Spot(170, 950, "thing", "the bedroom door itself"),
+        "door_gap": Spot(272, 950, "thing", "where the door opens: the crack at its edge"),
+        "under_door": Spot(170, 1352, "thing", "the gap under the bedroom door"),
+        "closet": Spot(1175, 960, "thing", "the tall wardrobe itself"),
         "pillow": Spot(600, 1150, "thing", "the pillow"),
         "lamp": Spot(*LAMP, "thing", "the bedside lamp"),
         "nightstand": Spot(*PHONE, "thing", "the nightstand, where the phone lies"),
@@ -54,6 +59,10 @@ class Bedroom(Place):
         "door": Control("the bedroom door: 0 shut, 1 wide open, the hall light comes in"),
         "closet": Control("the wardrobe doors: 0 shut, 1 a wide dark gap"),
         "eyes": Control("two pale eyes in the wardrobe gap: 0 none, 1 there", small="closet_gap"),
+        "feet": Control(
+            "two shadows of feet in the hall light under the door: 0 none, 1 there",
+            small="under_door",
+        ),
         "phone": Control("the phone on the nightstand lights up: 0 dark, 1 lit"),
     }
 
@@ -68,11 +77,11 @@ class Bedroom(Place):
     rug: bool = True
     lump: bool = False  # something under the blanket
     picture: bool = True
-    hall_light: bool = True  # light in the hall when the door opens
+    hall_light: bool = True  # a light on in the hall: under the door, and in it as it opens
 
     def draw(self, c: Ctx, ink: Ink, t: float, state: State) -> None:
         self._room(c, ink)
-        self._door(c, ink, self.level(state, "door"))
+        self._door(c, ink, self.level(state, "door"), self.level(state, "feet"))
         if self.picture:
             self._picture(c, ink)
         self._window(c, ink, t)
@@ -91,6 +100,8 @@ class Bedroom(Place):
             return "the lamp is off in this video (options: lamp true)"
         if key == "phone" and not self.phone:
             return "there is no phone on the nightstand in this video (options: phone true)"
+        if key == "feet" and not self.hall_light:
+            return "feet only show against the hall light under the door (options: hall_light true)"
         if key == "eyes" and self.level(state, "closet") < EYES_GAP:
             return (
                 f"the eyes only show in an open wardrobe: open closet to {EYES_GAP} or more first"
@@ -128,7 +139,7 @@ class Bedroom(Place):
             ink.part(c, lambda q: ellipse(q, 760, 1530, 330, 64), (0.42, 0.22, 0.24), (4, -3), 3)
             ink.line(c, _ellipse_pts(760, 1530, 290, 46), 3, (0.62, 0.42, 0.34), 0.8)
 
-    def _door(self, c: Ctx, ink: Ink, opening: float) -> None:
+    def _door(self, c: Ctx, ink: Ink, opening: float, feet: float) -> None:
         c.set_source_rgb(0.25, 0.25, 0.29)
         c.rectangle(DOOR_X0 - 16, DOOR_TOP - 20, DOOR_X1 - DOOR_X0 + 32, 1352 - DOOR_TOP + 20)
         c.fill()
@@ -157,6 +168,18 @@ class Bedroom(Place):
             ink.line(c, box, 3, darker(rgb, 0.65))
         knob = (DOOR_X0 + slab_w - 30 * (1 - 0.5 * opening), 980)
         ink.part(c, lambda q: circle(q, *knob, 12), (0.62, 0.5, 0.3), (2, -2), 3)
+        edge = DOOR_X0 + slab_w
+        if opening > 0:  # the edge of the slab catches the room's light: the crack reads
+            ink.line(c, [(edge - 3, DOOR_TOP + 6), (edge - 3, 1344)], 4, (0.72, 0.66, 0.58), 0.8)
+        if self.hall_light:  # the light under the door, broken by whatever stands outside
+            c.set_source_rgb(1.0, 0.75, 0.42)
+            c.rectangle(DOOR_X0 + 6, 1344, DOOR_X1 - DOOR_X0 - 12, 8)
+            c.fill()
+            if feet > 0:
+                c.set_source_rgba(0.05, 0.04, 0.04, min(1.0, feet))
+                for fx in FEET:
+                    c.rectangle(fx, 1344, 40, 8)
+                    c.fill()
 
     def _picture(self, c: Ctx, ink: Ink) -> None:
         ink.part(c, lambda q: rrect(q, 330, 640, 120, 160, 4), (0.16, 0.14, 0.13), (3, -3), 3)
@@ -308,6 +331,20 @@ class Bedroom(Place):
         if lamp > 0:
             lm.point(*LAMP, 700, (1.0, 0.70, 0.42), 1.25 * lamp)
             lm.point(*LAMP, 160, (1.0, 0.8, 0.55), 1.4 * lamp)
+        if self.hall_light:  # the strip under the door, and what it throws on the floor
+            under = [
+                (DOOR_X0 + 6, 1348),
+                (DOOR_X1 - 6, 1348),
+                (DOOR_X1 + 40, 1470),
+                (DOOR_X0 - 30, 1470),
+            ]
+            lm.shape(lambda q: poly(q, under), (1.0, 0.66, 0.36), 0.55)
+            lm.point(170, 1350, 120, (1.0, 0.7, 0.4), 0.9)
+            feet = self.level(state, "feet")
+            if feet > 0:
+                for fx in FEET:
+                    shadow = [(fx, 1348), (fx + 40, 1348), (fx + 50, 1470), (fx - 10, 1470)]
+                    lm.shadow(path(poly, shadow), 1 - 0.6 * min(1.0, feet))
         opening = self.level(state, "door")
         if opening > 0 and self.hall_light:  # even a crack of light reads, so it comes up fast
             gx = DOOR_X0 + (DOOR_X1 - DOOR_X0) * (1 - 0.72 * opening)

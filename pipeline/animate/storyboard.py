@@ -42,7 +42,7 @@ Skin = Literal["light", "medium", "tan", "dark"]
 # How close each camera is, and so how much of the scene the frame shows.
 ZOOM: Mapping[str, float] = {"wide": 1.0, "medium": 1.6, "close": 2.6}
 # On the hero, the camera looks this many spines above the pelvis: the body, the chest, the face.
-LOOK_UP: Mapping[str, float] = {"wide": 0.0, "medium": 0.45, "close": 0.98}
+LOOK_UP: Mapping[str, float] = {"wide": 0.0, "medium": 0.7, "close": 1.32}
 WALK_PX_PER_S = 550.0  # a cautious walk (the hall walk of the first short)
 REACH = BONE["upper"] + BONE["fore"] + BONE["hand"] + 90  # the arm, and a lean
 SHOULDER = BONE["spine"] * 0.86  # above the pelvis

@@ -108,6 +108,10 @@ word, the captions move with it. Inside a shot, the storyboard's fractions becom
   "silence" drops the music out until the next shot;
 - the captions stay white, and the one word a shot highlights stands in the series' red.
 
+Each room shot is lifted by one gamma for the whole shot, measured on its middle frame,
+until the middle of the picture reaches a level that reads on a phone at half brightness:
+video 24 had four door shots near black. Dark stays dark and a flicker still flickers.
+
 Frames are drawn in parallel processes (spawned, so the same on every OS) and piped into
 the same FFmpeg assembly as photo videos. A 30 s video is about 900 frames; one frame
 takes about 0.1 s to draw on one core.

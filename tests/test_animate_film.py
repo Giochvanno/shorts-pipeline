@@ -115,7 +115,14 @@ def test_states_ease_snap_flicker_and_carry_over() -> None:
     assert 0.2 < line.state(1.6)["door"] < 1.0
     assert line.state(3.0)["door"] == 1.0
     assert line.state(5.0)["closet"] == 0.0 and line.state(5.2)["closet"] == 0.6
-    assert line.state(20.0) == {"lamp": 0.1, "door": 1.0, "closet": 0.6, "eyes": 0.0, "phone": 0.0}
+    assert line.state(20.0) == {
+        "lamp": 0.1,
+        "door": 1.0,
+        "closet": 0.6,
+        "eyes": 0.0,
+        "feet": 0.0,
+        "phone": 0.0,
+    }
     flicker = {line.state(8.0 + k / 30)["lamp"] for k in range(20)}
     assert flicker == {0.1, 1.0}  # on and off, not a fade
 
@@ -144,10 +151,10 @@ def test_a_seated_hero_bends_at_the_hips_and_a_standing_one_stands() -> None:
 
 def test_a_walk_goes_from_spot_to_spot_facing_the_way_it_goes() -> None:
     hall = Hallway()
-    hero = sb.Hero(at="front_door", action=sb.Action(do="walk", to="living_doorway", at=0.2))
+    hero = sb.Hero(at="by_front_door", action=sb.Action(do="walk", to="living_doorway", at=0.2))
     span = Span(10.0, 16.0)
     xs = [hero_at(hero, hall, span, 10.0 + k / 10).x for k in range(61)]
-    assert xs[0] == hall.spots["front_door"].x
+    assert xs[0] == hall.spots["by_front_door"].x
     assert xs[-1] == hall.spots["living_doorway"].x
     assert all(b <= a for a, b in itertools.pairwise(xs))  # always towards it
     assert hero_at(hero, hall, span, 13.0).facing == -1
@@ -158,7 +165,7 @@ def test_a_walk_goes_from_spot_to_spot_facing_the_way_it_goes() -> None:
 
 def test_a_reach_puts_the_hand_on_the_thing() -> None:
     hall = Hallway()
-    hero = sb.Hero(at="front_door", action=sb.Action(do="reach", to="chain"))
+    hero = sb.Hero(at="by_front_door", action=sb.Action(do="reach", to="chain"))
     at = hero_at(hero, hall, Span(0, 3), 2.0)
     hand = fk(at.pose, at.scale).joints["hand_n"]
     chain = hall.spots["chain"]
@@ -167,10 +174,10 @@ def test_a_reach_puts_the_hand_on_the_thing() -> None:
 
 def test_a_startle_widens_the_eyes_and_a_turn_turns_around() -> None:
     room = Bedroom()
-    calm = sb.Hero(at="door", feeling="calm", action=sb.Action(do="startle", at=0.5))
+    calm = sb.Hero(at="by_door", feeling="calm", action=sb.Action(do="startle", at=0.5))
     assert hero_at(calm, room, Span(0, 2), 0.5).pose["eye"] < 1
     assert hero_at(calm, room, Span(0, 2), 1.2).pose["eye"] > 1.4
-    turn = sb.Hero(at="door", action=sb.Action(do="turn", at=0.0))
+    turn = sb.Hero(at="by_door", action=sb.Action(do="turn", at=0.0))
     assert hero_at(turn, room, Span(0, 2), 0.0).facing == 1
     assert hero_at(turn, room, Span(0, 2), 0.5).facing == -1
 
@@ -236,3 +243,19 @@ def test_the_phone_in_hand_lights_the_face_and_leaves_the_nightstand() -> None:
     empty_handed = {**BOARD["shots"][0], "hero": {"at": "bed", "feeling": "uneasy"}}
     dark = film({**BOARD, "shots": [empty_handed, *BOARD["shots"][1:]]}).frame(30)
     assert lit.mean() > dark.mean()
+
+
+def test_a_dark_shot_is_lifted_the_same_in_every_frame_and_a_bright_one_is_not() -> None:
+    dim = {**BOARD, "places": {"bedroom": {"options": {"lamp": False, "moon": False}}}}
+    f = film(dim)
+    first, last = f.frame(5), f.frame(55)
+    assert f._gamma[0] > 1.1  # the unlit bedroom is brought up
+    assert set(f._gamma) == {0}  # measured once, for that shot only
+    plain = Film(f.board, f.spans, scale=0.25, seed=3)
+    plain._gamma = {0: 1.0}
+    assert first.mean() > plain.frame(5).mean() + 3
+    assert last.shape == first.shape
+    bright = film()
+    bright.frame(5)
+    assert bright._gamma[0] >= 1.0
+    assert 3 not in f._gamma and 1 not in f._gamma  # phone and black shots are left alone

@@ -126,30 +126,30 @@ def test_the_hero_stands_or_sits_on_a_spot_of_the_place() -> None:
     ("action", "text"),
     [
         ({"do": "walk", "to": "lamp"}, "walk to a stand spot"),
-        ({"do": "walk", "to": "door"}, "already there"),
+        ({"do": "walk", "to": "by_door"}, "already there"),
         ({"do": "walk"}, '"walk" needs "to"'),
         ({"do": "reach", "to": "window"}, "out of reach"),
-        ({"do": "startle", "to": "door"}, "takes no"),
+        ({"do": "startle", "to": "by_door"}, "takes no"),
         ({"do": "look", "to": "attic"}, "no such spot"),
     ],
 )
 def test_actions_name_spots_the_hero_can_get_to(action: dict[str, Any], text: str) -> None:
-    shot = room("bedroom", hero={"at": "door", "action": action})
+    shot = room("bedroom", hero={"at": "by_door", "action": action})
     only(problems_of(with_shot(shot)), text)
 
 
 def test_a_look_without_a_target_is_at_the_viewer() -> None:
-    shot = room("bedroom", hero={"at": "door", "action": {"do": "look"}})
+    shot = room("bedroom", hero={"at": "by_door", "action": {"do": "look"}})
     assert problems_of(with_shot(shot)) == []
 
 
 def test_the_hero_walks_only_from_where_they_stand() -> None:
-    shot = room("bedroom", hero={"at": "bed", "action": {"do": "walk", "to": "door"}})
+    shot = room("bedroom", hero={"at": "bed", "action": {"do": "walk", "to": "by_door"}})
     only(problems_of(with_shot(shot)), "walks from a seat")
 
 
 def test_a_walk_needs_the_time_the_shot_has() -> None:
-    walk = {"do": "walk", "to": "front_door"}  # 1550 px: ~2.8 s
+    walk = {"do": "walk", "to": "by_front_door"}  # 1550 px: ~2.8 s
     short = room("hallway", narration="Go now.", hero={"at": "living_doorway", "action": walk})
     only(problems_of(with_shot(short)), "takes ~2.8 s, the shot has ~2.0 s left")
     late = room("hallway", hero={"at": "living_doorway", "action": {**walk, "at": 0.5}})
@@ -159,19 +159,19 @@ def test_a_walk_needs_the_time_the_shot_has() -> None:
 
 
 def test_the_hero_reaches_what_is_within_an_arm() -> None:
-    near = room("hallway", hero={"at": "front_door", "action": {"do": "reach", "to": "chain"}})
+    near = room("hallway", hero={"at": "by_front_door", "action": {"do": "reach", "to": "chain"}})
     assert problems_of(with_shot(near)) == []
-    far = room("hallway", hero={"at": "front_door", "action": {"do": "reach", "to": "keys"}})
-    only(problems_of(with_shot(far)), "out of reach from front_door")
+    far = room("hallway", hero={"at": "by_front_door", "action": {"do": "reach", "to": "keys"}})
+    only(problems_of(with_shot(far)), "out of reach from by_front_door")
 
 
 def test_facing_follows_the_seat_then_the_action() -> None:
     bedroom, hall = Bedroom(), Hallway()
     assert sb.facing(sb.Hero(at="bed"), bedroom) == 1
-    assert sb.facing(sb.Hero(at="door", facing="left"), bedroom) == -1
+    assert sb.facing(sb.Hero(at="by_door", facing="left"), bedroom) == -1
     walk = sb.Action(do="walk", to="living_doorway")
-    assert sb.facing(sb.Hero(at="front_door", action=walk), hall) == -1
-    assert sb.facing(sb.Hero(at="front_door"), hall) == 1
+    assert sb.facing(sb.Hero(at="by_front_door", action=walk), hall) == -1
+    assert sb.facing(sb.Hero(at="by_front_door"), hall) == 1
 
 
 # ----- changes -----
@@ -223,7 +223,7 @@ def test_small_things_need_the_camera_close_on_them() -> None:
     only(problems_of(with_shot(away)), "focus on under_door")
     close = room("hallway", camera="medium", focus="under_door", changes=feet)
     assert problems_of(with_shot(close)) == []
-    beside = room("hallway", camera="medium", focus="front_door", changes=feet)
+    beside = room("hallway", camera="medium", focus="by_front_door", changes=feet)
     only(problems_of(with_shot(beside)), "too small")  # the door is at the frame's edge
 
 
@@ -295,7 +295,7 @@ def test_each_shot_is_described_in_words_for_the_director() -> None:
         "bedroom, wide; the hero (uneasy) is at bed holding the phone. Sounds: buzz (10%)."
     )
     assert 'Sam: "open the door" (50%)' in sb.describe(shots[1])
-    assert "then walks to front_door (5%)" in sb.describe(shots[2])
+    assert "then walks to by_front_door (5%)" in sb.describe(shots[2])
     assert "knock x3 (70%)" in sb.describe(shots[4])
     assert "closet_gap, push in" in sb.describe(shots[5])
     assert sb.describe(shots[-1]) == "Black screen. Sounds: boom (20%)."

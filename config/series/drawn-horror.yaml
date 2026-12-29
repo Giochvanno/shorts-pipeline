@@ -47,7 +47,7 @@ script:
   memory:
     since_video: 1
     last: 6
-    skip: []
+    skip: [23]                   # 23 was a run on the fakes: a test story, not one of ours
   # [YOURS] one option per axis per video, in turn: 7 x 3 make the same pair come back
   # only after 21 videos.
   variety:

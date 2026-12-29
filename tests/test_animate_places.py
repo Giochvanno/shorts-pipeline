@@ -175,3 +175,30 @@ def test_light_comes_through_the_bedroom_door_as_it_opens() -> None:
     assert ajar > shut + 10
     no_hall = Bedroom(hall_light=False)
     assert region(render(no_hall, {"door": 0.35}), *crack, no_hall, 540).mean() < ajar - 10
+
+
+def test_feet_break_the_light_under_the_bedroom_door_only_when_the_hall_is_lit() -> None:
+    room = Bedroom()
+    under = (100, 1344, 240, 1352)
+    empty = region(render(room), *under, room, 540).mean()
+    feet = region(render(room, {"feet": 1.0}), *under, room, 540).mean()
+    assert feet < empty - 5
+    dark = Bedroom(hall_light=False)
+    assert np.array_equal(render(dark, {"feet": 1.0}), render(dark))
+    assert dark.unseen("feet", {}) is not None and room.unseen("feet", {}) is None
+
+
+def test_a_door_opening_onto_a_dark_hall_still_shows_its_edge() -> None:
+    room = Bedroom(hall_light=False)
+    ajar = render(room, {"door": 0.15})  # the slab's edge now stands at x 264
+    rim = region(ajar, 252, 700, 266, 1300, room, 540).mean()
+    crack = region(ajar, 270, 700, 286, 1300, room, 540).mean()
+    assert rim > crack + 8  # a lit edge against the dark: the crack reads
+
+
+def test_the_door_is_a_thing_to_look_at_and_by_door_is_where_to_stand() -> None:
+    spots = Bedroom().spots
+    assert spots["door"].kind == "thing" and spots["by_door"].kind == "stand"
+    assert spots["closet"].kind == "thing" and spots["by_closet"].kind == "stand"
+    assert Hallway().spots["front_door"].kind == "thing"
+    assert Hallway().spots["by_front_door"].kind == "stand"

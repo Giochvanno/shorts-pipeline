@@ -127,7 +127,9 @@ def test_a_storyboard_that_cannot_be_drawn_gets_one_repair_then_a_retry(
     dctx: StepContext,
 ) -> None:
     llm = FakeLlm(responders={"storyboard": far, "director": DEFAULT_RESPONDERS["director"]})
-    with pytest.raises(StepError, match=r"after one repair: .*out of reach from front_door") as e:
+    with pytest.raises(
+        StepError, match=r"after one repair: .*out of reach from by_front_door"
+    ) as e:
         script.run(replace(dctx, llm_heavy=llm))
     assert e.value.retryable
     assert [c.task for c in llm.calls] == ["storyboard", "storyboard"]
@@ -146,7 +148,7 @@ def test_a_near_miss_goes_back_to_the_writer_with_what_is_wrong(dctx: StepContex
     assert [c.task for c in llm.calls] == ["storyboard", "storyboard", "director"]
     repair = llm.calls[1].prompt
     assert "Your draft:" in repair and '"keys"' in repair
-    assert "out of reach from front_door" in repair
+    assert "out of reach from by_front_door" in repair
     assert result.notes[0].startswith("storyboard: repaired once (shot 5: reach for 'keys'")
     board = storyboard.load(dctx.run_dir)
     assert storyboard.check_storyboard(board, dctx.series, board.structure) == []
