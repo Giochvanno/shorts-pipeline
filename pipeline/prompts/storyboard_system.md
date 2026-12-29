@@ -44,7 +44,7 @@ not in it)
 - "at": a stand or sit spot of the place. A seat faces its own way.
 - "feeling": calm | uneasy | afraid | terrified. "holds": nothing | phone (lit: it lights
   their face).
-- "action", at most one: walk (to a stand spot) | look (at a spot; no "to": at the viewer) |
+- "action", at most one: walk (to a stand spot) | look (at a spot; no "to": looks around) |
   reach (for a thing within reach) | startle | turn. "at": when it starts, 0 to 1 of the
   shot. A walk takes about a second for every 550 of x between two stand spots: start it
   early, or cut to the hero arriving.
@@ -59,8 +59,8 @@ Changes: a place's state during a shot
 Sounds: {"cue": ..., "at": 0 to 1}
 - knock (muffled knocks from another room) | bang (violent banging) | creak | buzz (a phone
   vibrates) | message (a message tone) | chain (a door chain rattles) | whoosh | heartbeat |
-  sting (the scare) | boom (a deep hit under an ending) | silence (everything drops out
-  until the next shot).
+  sting (the scare) | boom (a deep hit under an ending) | silence (the music drops out
+  until the next shot; sounds after it still play).
 - Knocks on the hall door, footsteps and incoming messages make their own sound.
 
 Other shots

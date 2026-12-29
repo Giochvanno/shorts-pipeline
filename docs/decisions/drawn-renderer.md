@@ -1,7 +1,7 @@
 # ADR: drawn videos, a second renderer next to the photo frames
 
-- **Status:** accepted, 2026-12-29. The renderer's foundation is built (`pipeline/animate/`),
-  with the first places and the storyboard; the render step comes next.
+- **Status:** accepted, 2026-12-29. Built end to end (`pipeline/animate/`): the places, the
+  storyboard and the drawn render; series `drawn-horror`.
 - **Decision:** a video can be drawn in code instead of from image-model frames. The model
   writes the storyboard in a fixed vocabulary, and code draws it from a growing library
   (rooms, props, poses, creatures, sounds). New library pieces are written by Claude Code
@@ -87,3 +87,25 @@ gets its own questionnaire ("will it read on a phone" in place of "can an image 
 it"), and the writer rewrites once, as for photo scripts. The script beside the storyboard
 (one scene per shot, a sentence on what it shows) lets the voice, the captions, the upload
 text and the series' memory work unchanged. The image step refuses a drawn series.
+
+## The render
+
+For a drawn series the render step draws every frame (`pipeline/steps/drawn.py`,
+`pipeline/animate/film.py`), and the image step draws nothing. Timing is the photo
+pipeline's: the series' pauses go into the voice, each shot cuts just before its first
+word, the captions move with it. Inside a shot, the storyboard's fractions become seconds:
+
+- each place has one timeline for the whole video, so states carry over between shots;
+  changes ease in, snap, flicker or pulse (a knock jumps the door and the camera);
+- the hero sits or stands at their spot, feels, holds a lit phone (which then lights the
+  face and leaves the nightstand), and does their one action: a walk with its gait,
+  footsteps and a camera that follows a beat behind, a look, a reach solved by IK, a
+  startle, a turn;
+- sounds come from the storyboard's cues and from what happens (knocks, footsteps,
+  incoming messages); they are synthesized here, and play over the music, never ducked;
+  "silence" drops the music out until the next shot;
+- the captions stay white, and the one word a shot highlights stands in the series' red.
+
+Frames are drawn in parallel processes (spawned, so the same on every OS) and piped into
+the same FFmpeg assembly as photo videos. A 30 s video is about 900 frames; one frame
+takes about 0.1 s to draw on one core.

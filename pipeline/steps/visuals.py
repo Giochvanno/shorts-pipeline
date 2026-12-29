@@ -308,10 +308,8 @@ def _store_pending(
 
 def run(ctx: StepContext) -> StepResult:
     if ctx.series.drawn is not None:  # never pay for images a drawn video does not use
-        raise StepError(
-            f"series {ctx.series.id!r} is drawn: its frames are drawn in code, not generated",
-            retryable=False,
-        )
+        note = "drawn series: no images, the render draws every frame in code"
+        return StepResult(outputs=(), cost_usd=0.0, cached=True, notes=(note,))
     script = script_step.load(ctx.run_dir)
     scenes, setting = script.scenes, script.setting
     bible = ctx.series.visual_bible.for_video(ctx.video_id)  # its mood, if the series has them

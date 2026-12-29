@@ -1,0 +1,124 @@
+# Series "Drawn Horror": the HellReam channel's drawn stories. Every frame is drawn in code
+# from a storyboard Claude writes in the library's own vocabulary (pipeline/animate): the
+# rooms, the hero, what changes in a shot, the phone. Nothing is generated per frame: a
+# video costs the script's credit and the voice. Fields marked [YOURS] are creative
+# decisions: the values below are drafts to start from, rewrite them in your own voice.
+
+id: drawn-horror
+title: Drawn Horror              # [YOURS]
+
+format:
+  duration_s: { min: 22, max: 35 }
+  hook_max_s: 2.5                # the threat lands in the first line: five words
+  scenes: { min: 8, max: 12 }    # shots: one line each, a cut every 2-4 s
+  # A slow, close voice: about two words a second (the photo horror series ran 1.6 with
+  # longer pauses and felt slow on a drawn picture that keeps moving).
+  words_per_second: 2.0
+  # [YOURS] rotated per video so the channel never looks templated (YouTube rule).
+  structures:
+    someone_at_the_door: >-
+      Someone the viewer knows asks to be let in. Each shot gives one more sign that it is
+      not them; the last shot shows where the real one is
+    in_the_room: >-
+      The viewer is alone in their room at night. Something small is wrong, then wrong
+      again, closer each time; the last shot shows it has been there all along
+    the_messages: >-
+      Texts from someone the viewer knows stop matching what the viewer sees and hears;
+      the last message proves the sender is not who they seem
+    the_rule: >-
+      One rule the viewer must keep tonight, why it exists, and the moment it breaks
+
+script:
+  kind: fiction
+  tone: >-                       # [YOURS]
+    A quiet, close narrator speaking to the viewer as "you", in the present tense. Short
+    plain sentences. No exclamation marks: the calm is what scares.
+  angle: >-                      # [YOURS] what makes this series yours
+    It happens in your own home, tonight, and it uses someone you trust to get to you.
+  rules:
+    - Imply, never show gore. No blood, wounds or body horror.
+    - The threat is never seen whole, only what it does to the room and to the people
+      the viewer trusts.
+    - Shot 1 already carries the threat, with the most gripping line.
+    - Every shot shows the viewer something new, and the danger comes closer.
+    - Make clear what letting it in would cost, and that the viewer is next.
+    - End on a line that makes the viewer glance at a door or a gap near them.
+  director: true                 # a second Claude reads the storyboard before it is drawn
+  memory:
+    since_video: 1
+    last: 6
+    skip: []
+  # [YOURS] one option per axis per video, in turn: 7 x 3 make the same pair come back
+  # only after 21 videos.
+  variety:
+    who_it_pretends_to_be:
+      - a roommate
+      - a younger sibling
+      - a parent
+      - a partner
+      - a neighbour
+      - a best friend
+      - someone the viewer has not heard from in years
+    where_it_starts:
+      - in bed, about to sleep
+      - on the couch, half asleep
+      - walking to the front door
+  extra_banned_topics: [self-harm, real crimes, real people]
+
+voice:
+  # [YOURS] the same deep, raspy ElevenLabs voice as the photo series.
+  voice_id: Vep3bcB7LhKa3wfjMiI6
+  stability: 0.5
+  similarity_boost: 0.85
+  speed: 0.9
+  sentence_pause_s: 0.25
+  scene_pause_s: 0.45            # the cut lands in it: room for a sound after each line
+  end_pause_s: 1.5               # the last frame holds while the ending lands
+
+# Drawn videos draw every frame in code: only the palette is used (the captions' red);
+# the rest is required by the schema and never reaches an image model.
+visual_bible:
+  style_prefix: drawn in code
+  palette: ["#0D0D0D", "#B3121B", "#D8D2C4", "#3B4A3F"]
+  lighting: drawn in code
+  camera: drawn in code
+  extra_forbidden: []
+  max_attempts_per_scene: 1
+
+captions:
+  font: Special Elite            # typewriter, from assets/fonts (Apache 2.0)
+  words_per_chunk: 3
+  highlight_color: "#B3121B"     # the one word a shot highlights; the rest stays white
+  timing_source: tts
+  hook_font: Anton               # tall red title over the first shot (OFL)
+  hook_color: "#B3121B"
+
+safe_zone:
+  top: 240
+  bottom: 480
+  left: 60
+  right: 192
+
+music:
+  moods: [dark, ambient, tense]
+  duck_below_voice_db: 18
+  fallback: drone                # no fitting track: a generated drone ($0, any platform)
+
+qa:
+  voice_min_match: 0.95
+  voice_max_redos: 2
+  voice_relisten_max_missed: 0.10
+  rejected_takes_max_mb: 20
+
+package:
+  hashtags: ["#horror", "#animation", "#scary"]
+  sign_off: A drawn horror story from HellReam AI.
+  title_style: >-                # [YOURS]
+    a short first-person line that makes the viewer need to know what happened, like
+    "My Roommate Texted Me To Open The Door" - plain words, at most one emoji, at the end
+  # Animation is not realistic footage: YouTube's altered-content label is not needed.
+  disclose_ai: false
+
+drawn:
+  places: []                     # every place in the library
+  max_shot_s: 4.5

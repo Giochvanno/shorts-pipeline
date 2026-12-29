@@ -88,9 +88,12 @@ def build_ass(
     style: CaptionStyle,
     *,
     first_word: int = 0,
+    karaoke: bool = True,
+    keywords: frozenset[int] = frozenset(),
 ) -> str:
     """The whole subtitle file. Words before `first_word` are left out (the hook,
-    which is already on screen in large type)."""
+    which is already on screen in large type). karaoke: the spoken word takes the highlight
+    colour; without it only `keywords` (word indexes) do, all the time they are up."""
     visible = [(max(c.first, first_word), c.last) for c in chunks if c.last >= first_word]
     on, off = ass_color(style.highlight), ass_color(style.color)
     lines = [header(style)]
@@ -107,7 +110,9 @@ def build_ass(
             end = max(end, start + _MIN_EVENT_S)
             previous_end = end
             text = " ".join(
-                f"{{\\1c{on}}}{escape(w.text)}{{\\1c{off}}}" if i == k else escape(w.text)
+                f"{{\\1c{on}}}{escape(w.text)}{{\\1c{off}}}"
+                if (karaoke and i == k) or i in keywords
+                else escape(w.text)
                 for i, w in enumerate(words[first : last + 1], start=first)
             )
             lines.append(f"Dialogue: 0,{ass_time(start)},{ass_time(end)},Default,,0,0,0,,{text}")

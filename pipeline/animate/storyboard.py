@@ -41,6 +41,8 @@ Skin = Literal["light", "medium", "tan", "dark"]
 
 # How close each camera is, and so how much of the scene the frame shows.
 ZOOM: Mapping[str, float] = {"wide": 1.0, "medium": 1.6, "close": 2.6}
+# On the hero, the camera looks this many spines above the pelvis: the body, the chest, the face.
+LOOK_UP: Mapping[str, float] = {"wide": 0.0, "medium": 0.45, "close": 0.98}
 WALK_PX_PER_S = 550.0  # a cautious walk (the hall walk of the first short)
 REACH = BONE["upper"] + BONE["fore"] + BONE["hand"] + 90  # the arm, and a lean
 SHOULDER = BONE["spine"] * 0.86  # above the pelvis
@@ -67,7 +69,7 @@ class Setup(_Model):
 
 class Action(_Model):
     do: Doing
-    to: str | None = None  # walk: a stand spot; look: any spot (none: the viewer); reach: a thing
+    to: str | None = None  # walk: a stand spot; look: any spot (none: around); reach: a thing
     at: Unit = 0.0
 
 
@@ -207,7 +209,7 @@ def focus_point(shot: Shot, place: Place) -> Point:
     if shot.hero is None:
         return place.width / 2, SHORTS.height / 2
     x, y = place.pelvis(shot.hero.at)
-    up = {"wide": 0.0, "medium": 0.45, "close": 0.98}[shot.camera] * BONE["spine"] * place.scale
+    up = LOOK_UP[shot.camera] * BONE["spine"] * place.scale
     return x, y - up
 
 
@@ -468,8 +470,11 @@ def describe(shot: Shot) -> str:
         line = f"the hero ({hero.feeling}) is at {hero.at}{holds}"
         if hero.action is not None:
             act = hero.action
-            target = f" {act.to}" if act.to else (" at the viewer" if act.do == "look" else "")
-            line += f", then {act.do}s{' to' if act.do == 'walk' else ''}{target} ({act.at:.0%})"
+            if act.to:
+                did = f"{act.do}s to {act.to}" if act.do == "walk" else f"{act.do}s {act.to}"
+            else:
+                did = "looks around" if act.do == "look" else f"{act.do}s"
+            line += f", then {did} ({act.at:.0%})"
         parts.append(line)
     for change in sorted(shot.changes, key=lambda c: c.at):
         if change.how == "pulse":
