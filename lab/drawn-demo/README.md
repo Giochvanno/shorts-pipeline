@@ -39,14 +39,51 @@ in place of `pycairo`). Windows is expected to work with `pycairo`, but has not 
 Fonts: Special Elite and Anton come from `assets/fonts` (OFL). The phone UI uses a system
 sans font found at runtime (DejaVu, Segoe UI or Arial), never copied into the repo.
 
+## Two looks
+
+`LOOK=sketch` switches on the hand-drawn look. The default stays the original demo.
+
+- **Line:** every contour is redrawn through jittered points. The jitter is re-seeded 12 times
+  a second (line boil), and each shape also keeps a slow, fixed wobble, so nothing is a
+  perfect circle.
+- **Ink:** the outline is a brush stroke whose width varies: thicker on the side away from
+  the light, tapered at the ends of open lines. A faint second pencil pass sits over it.
+- **Volume:** hatching in the shadow tone, darkening along the edge away from the light, a
+  thin rim of light on the lit edge.
+- **Paper grain** over the whole frame.
+- **Character:** curved silhouettes instead of capsules. The hoodie has its own outline with
+  a hood, sleeves and trouser legs are single shapes bending at the elbow and knee, and there
+  are seams, folds, shaped feet and a jaw.
+- **Staging:** contact shadows under furniture and feet, captions below the Shorts header.
+
+```bash
+LOOK=sketch uv run --with pycairo --with pillow --with scipy python lab/drawn-demo/film.py stills 3.6 9.5
+```
+
+In PowerShell, set `$env:LOOK = "sketch"` first. So far only shots 1 and 3 have been checked
+in this look.
+
+## Painted backgrounds (the hybrid test)
+
+`backgrounds.py` asks the pipeline's main image model for three empty rooms of this story
+(living room, hallway, corridor): painted, dark, no people and no text. Our characters go
+on top of them. It reads the key from `.env`, records the spend in the ledger as an
+experiment, and does not draw a room again once its file exists.
+
+```bash
+uv run python lab/drawn-demo/backgrounds.py          # the plan and its price, free
+uv run python lab/drawn-demo/backgrounds.py --pay    # about $0.15 with Nano Banana 2.1
+```
+
 ## What we learned
 
 - **Motion and light work.** The rig, IK, overlapping action and light maps give scenes that
   read clearly and hold attention.
-- **The drawing looks geometric.** Every part is a perfect circle or capsule with a clean
-  outline. Next: a hand-drawn treatment (jittered contours redrawn ~12×/s, i.e. "line
-  boil", pencil hatching, a second sketch pass, paper texture) and organic silhouettes
-  drawn with curves.
+- **The first drawing looked geometric.** Every part was a perfect circle or capsule with a
+  clean outline. The `sketch` look above is the answer.
+- **The walk folded the legs.** The knee bent too late, so the swinging leg kicked far back,
+  and both legs grew from one point and crossed like an X. Now the knee bends earlier, the
+  foot passes under the body with its toes up, and the hips sit a little apart.
 - **Shorts covers parts of the frame.** The platform UI hides the top ~11%, the bottom ~22%
   and the right edge. The captions here sit too high and have to move down.
 - **This demo was directed by hand.** In the pipeline, a storyboard written by the model
