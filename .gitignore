@@ -17,6 +17,8 @@ assets/music/*
 !assets/music/README.md
 # Model weights downloaded on first use (the depth model of the parallax).
 .models/
+# Renders of the lab experiments (rebuilt in minutes from the code).
+lab/*/out/
 
 # --- Python -------------------------------------------------------------------
 __pycache__/

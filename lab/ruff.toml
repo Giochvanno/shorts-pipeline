@@ -1,0 +1,7 @@
+# Lab experiments use the repo's lint rules, with one exception.
+extend = "../pyproject.toml"
+
+[lint]
+# The drawing code passes small lambdas (shape paths) that are called immediately inside
+# loops, which bugbear's late-binding check (B023) cannot tell apart from real bugs.
+extend-ignore = ["B023"]
