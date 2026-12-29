@@ -1,7 +1,7 @@
 # ADR: drawn videos, a second renderer next to the photo frames
 
-- **Status:** accepted, 2026-12-29. The renderer's foundation is built (`pipeline/animate/`);
-  the storyboard and the render step come next.
+- **Status:** accepted, 2026-12-29. The renderer's foundation is built (`pipeline/animate/`),
+  and the first places with it; the storyboard and the render step come next.
 - **Decision:** a video can be drawn in code instead of from image-model frames. The model
   writes the storyboard in a fixed vocabulary, and code draws it from a growing library
   (rooms, props, poses, creatures, sounds). New library pieces are written by Claude Code
@@ -25,9 +25,11 @@ Many of them use the same image-generator style, so a look of our own also sets 
 a cut-out character with bones and IK, light maps, seven shots, synthesized sound. The
 first look was "geometric": perfect capsules with even outlines. The second look fixed that
 with a hand-drawn treatment and curved silhouettes, and became the channel's first animated
-Short. Empty rooms from Nano Banana 2.1 (no people, no text) came out rich. Painted rooms
-leave a seam with the ink-lined characters, so the next test asks for rooms in the
-characters' own look.
+Short. Empty rooms from Nano Banana 2.1 (no people, no text) came out rich, painted or in
+a graphic-novel look, but both leave a seam with the ink-lined characters, and the graphic
+look read as generic AI comic. The rooms drawn in code for the short were liked better.
+A "more painterly" pass over them (washes, dry strokes, darker corners) changed the frame
+by about 1/255 on average and could not be seen, so it was dropped.
 
 ## Options
 
@@ -52,3 +54,17 @@ the workshop: it writes new library pieces, which are merged after a look at the
   boil tick and the order of the shapes, so renders can run in parallel and be redone.
 - Captions and faces stay inside the Shorts safe area (`SafeArea.shorts`): the platform
   covers the top ~11.5%, the bottom ~22% and the right edge.
+
+## Places: drawn in code, not generated
+
+In drawn mode the rooms are drawn in code too (`pipeline/animate/places/`), with the same
+ink and light as the characters, so a shot is one picture rather than a cartoon pasted onto
+a photo. The rooms can act (a door jumps on a knock, light shows under it, a wardrobe gap
+widens, a lamp flickers), cost nothing per frame and come out the same every time.
+
+The price is that every new place is written once, then reused. Each one has options that
+change it from video to video (colours, wallpaper, a lamp on, the moon in the window) and
+state that changes it from frame to frame (`knock`, `feet`, `closet`, `eyes`...), and it
+names its spots (a seat, the front door, the wardrobe gap), so a storyboard stages a shot
+by name: "bedroom, lamp on; hero sits at bed; closet opens to 0.6 at 3.2 s". The photo
+pipeline keeps Nano Banana for its own frames.

@@ -14,6 +14,7 @@ frame always comes out the same (renders can run in parallel and be redone).
 """
 
 import math
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 
 import cv2
@@ -78,7 +79,7 @@ class Ink:
     def line(
         self,
         c: Ctx,
-        pts: list[Point],
+        pts: Sequence[Point],
         width: float,
         rgb: RGB,
         alpha: float = 1.0,
