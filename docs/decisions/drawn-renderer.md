@@ -84,7 +84,9 @@ spots, options or states; a walk longer than its shot; a reach beyond the arm; e
 wardrobe that is shut (states carry over between shots); a small thing in a wide shot; two
 shots framed the same in a row; lines too long for a cut every few seconds. The director
 gets its own questionnaire ("will it read on a phone" in place of "can an image model draw
-it"), and the writer rewrites once, as for photo scripts. The script beside the storyboard
+it"), and the writer rewrites once, as for photo scripts. A draft that code turns down goes
+back to the writer once with what was found, instead of being asked for again from scratch
+(video 24 spent two of its three attempts that way). The script beside the storyboard
 (one scene per shot, a sentence on what it shows) lets the voice, the captions, the upload
 text and the series' memory work unchanged. The image step refuses a drawn series.
 

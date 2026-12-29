@@ -23,7 +23,8 @@ Leave a list empty when you find nothing for it. Scene numbers start at 1.
   that a viewer who saw both would feel they had seen it before. A shared place or genre
   is not a repeat: the library of places is small, the story must differ.
 - repeats: the same frame or the same event again when the story does not need it.
-- mismatches: scenes whose frame does not show what their line says.
+- mismatches: scenes whose frame does not show what their line says, or that jump to a
+  place the story has not gone to (nothing in the lines takes the viewer there).
 - undrawable: scenes a viewer would not read: what matters is too small for its camera or
   out of the frame, two moments crammed into one shot, a change with no build-up that
   comes out of nowhere.

@@ -18,7 +18,7 @@ from string import Template
 from pydantic import ValidationError
 
 from pipeline import director
-from pipeline.adapters.llm import LlmRequest
+from pipeline.adapters.llm import LlmRequest, LlmResponse
 from pipeline.animate import storyboard as sb
 from pipeline.artifacts import input_hash, is_cached, write_output
 from pipeline.config import DrawnConfig, SeriesConfig
@@ -27,6 +27,17 @@ from pipeline.steps.base import StepContext, StepError, StepResult
 
 OUTPUT = "storyboard.json"
 PROMPTS_DIR = script.PROMPTS_DIR
+
+# What a storyboard may claim. The script's rules ask for "sources"; a storyboard has none,
+# and video 24 failed twice when the writer added the field it was told about.
+CONTENT_RULES = {
+    "facts": "Only real, checkable facts.",
+    "fiction": (
+        "Original fiction: invent your own characters, places and lore. Never use names,"
+        " characters or lore from existing works (games, films, books, creepypastas, SCP,"
+        " web series)."
+    ),
+}
 
 
 def _drawn(series: SeriesConfig) -> DrawnConfig:
@@ -51,6 +62,7 @@ def build_prompts(
     user = Template((PROMPTS_DIR / "storyboard_user.md").read_text(encoding="utf-8"))
     values = {
         **script.shared_values(series, topic, structure, variety, recent),
+        "content_rule": CONTENT_RULES[series.script.kind],
         "min_shots": f"{fmt.scenes.min:g}",
         "max_shots": f"{fmt.scenes.max:g}",
         "shot_words": str(shot_word_limit(series)),
@@ -132,6 +144,55 @@ def to_script(board: sb.Storyboard) -> script.Script:
     )
 
 
+def read(text: str, series: SeriesConfig, structure: str) -> tuple[sb.Storyboard | None, list[str]]:
+    """The storyboard in an answer and what is wrong with it: a bad answer is a problem
+    like any other, so the writer can be told about it."""
+    try:
+        board = parse_storyboard(text)
+    except StepError as e:
+        return None, [str(e)]
+    return board, check_storyboard(board, series, structure)
+
+
+def repair_prompt(prompt: str, draft: str, found: Sequence[str]) -> str:
+    """The writer's own prompt, its draft and what code found wrong with it."""
+    listed = "\n".join(f"- {p}" for p in found)
+    return (
+        f"{prompt}\n\nYour draft:\n{draft}\n\n"
+        f"Code checked the draft before any frame was drawn and found:\n{listed}\n\n"
+        "Write the whole storyboard again in the same JSON format. Fix exactly these and keep"
+        " everything else that works."
+    )
+
+
+def write(
+    ctx: StepContext, system: str, prompt: str, structure: str
+) -> tuple[sb.Storyboard, float, LlmResponse, tuple[str, ...]]:
+    """A storyboard that passes every check: the writer's answer, or one repair of it.
+
+    A near miss (eyes in a wardrobe that is still shut, a field the schema does not know)
+    goes back to the writer with what is wrong, instead of asking again from scratch: a
+    fresh answer can miss in a new place, a told one fixes the one it missed."""
+    first = ctx.llm_heavy.complete(request(system, prompt, ctx.topic, structure))
+    board, found = read(first.text, ctx.series, structure)
+    if board is not None and not found:
+        return board, first.cost_usd, first, ()
+    again = repair_prompt(prompt, _json_part(first.text), found)
+    fixed = ctx.llm_heavy.complete(request(system, again, ctx.topic, structure))
+    board, still = read(fixed.text, ctx.series, structure)
+    if board is None or still:
+        raise StepError(
+            "storyboard breaks its rules after one repair: " + "; ".join(still), retryable=True
+        )
+    note = f"storyboard: repaired once ({'; '.join(found)})"
+    return board, first.cost_usd + fixed.cost_usd, first, (note,)
+
+
+def _json_part(text: str) -> str:
+    match = re.search(r"\{.*\}", text, flags=re.DOTALL)
+    return match.group(0) if match else text
+
+
 def request(system: str, prompt: str, topic: str, structure: str) -> LlmRequest:
     return LlmRequest(
         task="storyboard",
@@ -166,16 +227,11 @@ def run(ctx: StepContext) -> StepResult:
     if all(is_cached(path, key) for path in outputs):
         return StepResult(outputs=outputs, cost_usd=0.0, cached=True)
 
-    response = ctx.llm_heavy.complete(request(system, prompt, ctx.topic, structure))
-    board = parse_storyboard(response.text)
-    problems = check_storyboard(board, ctx.series, structure)
-    if problems:
-        raise StepError("storyboard breaks its rules: " + "; ".join(problems), retryable=True)
-    cost = response.cost_usd
-    notes: tuple[str, ...] = ()
+    board, cost, response, notes = write(ctx, system, prompt, structure)
     if directed:
-        board, spent, notes = _direct(ctx, board, system, prompt, structure, review, key, recent)
+        board, spent, told = _direct(ctx, board, system, prompt, structure, review, key, recent)
         cost += spent
+        notes += told
 
     info = {
         "provider": response.provider,
@@ -208,15 +264,8 @@ def _direct(
     cost, final = answer.cost_usd, draft
     if found:
         again = director.rewrite_prompt(prompt, draft.model_dump_json(indent=2), found, told)
-        rewritten = ctx.llm_heavy.complete(request(system, again, ctx.topic, structure))
-        cost += rewritten.cost_usd
-        final = parse_storyboard(rewritten.text)
-        broken = check_storyboard(final, ctx.series, structure)
-        if broken:
-            raise StepError(
-                "storyboard rewritten for the director breaks its rules: " + "; ".join(broken),
-                retryable=True,
-            )
+        final, spent, _, _ = write(ctx, system, again, structure)  # repaired once if need be
+        cost += spent
     record = {
         "verdict": verdict.model_dump(),
         "problems": found,
