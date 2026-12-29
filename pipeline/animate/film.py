@@ -77,6 +77,10 @@ KNOCK_GAP_S, KNOCK_S = 0.22, 0.12  # knocks in a pulse; how long the door jumps
 STRIDE_PX = sb.WALK_PX_PER_S * 0.45  # a step every 0.45 s
 FOLLOW_LAG_S = 0.3  # a camera on a walking hero follows a beat behind, like a person
 FADE_IN_S, FADE_OUT_S = 0.3, 0.8
+# A room shot is lifted (a gamma, the same for the whole shot) until the middle of the
+# picture reaches this mean level: video 24 had four door shots near black on a phone.
+# Dark stays dark, only it reads; a flicker in the shot still flickers.
+EXPOSURE_TARGET, EXPOSURE_MAX = 80.0, 1.9  # measured before post: paper and vignette take ~1/5
 
 
 @dataclass(frozen=True, slots=True)
@@ -331,6 +335,7 @@ class Film:
             if cue.cue == "sting"
         ]
         self._post: Post | None = None
+        self._gamma: dict[int, float] = {}
 
     @property
     def frames(self) -> int:
@@ -357,6 +362,7 @@ class Film:
             frame = np.zeros((self.size.height, self.size.width, 3), np.uint8)
         else:
             frame, fx = self._room(shot, span, t, fx)
+            frame = _lift(frame, self._exposure(k))
         hit = max((1 - (t - s) / 0.25 for s in self.stings if 0 <= t - s < 0.25), default=0.0)
         if hit > 0:  # the scare jolts the picture apart for a moment
             fx = dataclasses.replace(fx, chroma=max(fx.chroma, round(6 * hit * self.scale) or 1))
@@ -409,6 +415,21 @@ class Film:
         if knock > 0.3:
             fx = dataclasses.replace(fx, chroma=max(1, round(3 * self.scale)))
         return frame, fx
+
+    def _exposure(self, k: int) -> float:
+        """The gamma that lifts shot k: measured once, on its middle frame, so every frame
+        of the shot (in any process) gets the same."""
+        if k not in self._gamma:
+            shot, span = self.board.shots[k], self.spans[k]
+            frame, _ = self._room(shot, span, span.at(0.5), Effects())
+            grey = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+            h = grey.shape[0]
+            mean = float(grey[h // 4 : 3 * h // 4].mean())
+            gamma = 1.0
+            if 1.0 < mean < EXPOSURE_TARGET:  # (mean / 255) ** (1 / gamma) = target / 255
+                gamma = math.log(mean / 255) / math.log(EXPOSURE_TARGET / 255)
+            self._gamma[k] = min(max(gamma, 1.0), EXPOSURE_MAX)
+        return self._gamma[k]
 
     def _draw_hero(self, c: Ctx, ink: Ink, hero: HeroAt) -> Point | None:
         """The hero, their contact shadows and the phone in their hand; the hand, if lit."""
@@ -508,3 +529,11 @@ class Film:
                     )
                 )
         return steps
+
+
+def _lift(frame: Frame, gamma: float) -> Frame:
+    """Mid-tones up by a gamma: black stays black and white stays white."""
+    if gamma <= 1.0:
+        return frame
+    lut = (np.power(np.arange(256) / 255.0, 1 / gamma) * 255).astype(np.uint8)
+    return u8(cv2.LUT(frame, lut))

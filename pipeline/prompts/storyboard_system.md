@@ -19,6 +19,9 @@ Hard limits
 
 How shots tell the story
 - Each shot shows exactly what its line says, in its frame, as it is said.
+- The very first frame of shot 1 already shows something wrong - feet in the light under a
+  door, a gap that should be shut, eyes, a light that should be off. Never open on a calm
+  room: a viewer decides in one second whether to stay.
 - Never frame the same place, camera and focus twice in a row: change one of them.
 - Keep to one or two places. Cut to another place only when the story goes there: the
   hero walks there, a sound or a message comes from there.
