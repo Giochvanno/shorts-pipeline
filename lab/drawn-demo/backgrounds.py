@@ -1,12 +1,17 @@
 """Test the hybrid look: empty horror rooms painted by the pipeline's image model, with our
 code-drawn character laid on top later. Run from the repo root.
 
-    uv run python lab/drawn-demo/backgrounds.py          the plan and its price (free)
-    uv run python lab/drawn-demo/backgrounds.py --pay    draws the rooms (spends money)
+    uv run python lab/drawn-demo/backgrounds.py                       plan and price (free)
+    uv run python lab/drawn-demo/backgrounds.py --pay                 draws (spends money)
+    uv run python lab/drawn-demo/backgrounds.py --look graphic --pay  the ink-line look
+
+--look painted (default) is a painterly room; --look graphic asks for the look of our
+characters (ink outlines, flat two-tone fills), so the two sit together without a seam.
 
 Uses the main image model from config/channel.yaml and the key from .env. The spend goes
 into the ledger like any experiment (no video), so the month's budget still applies.
-Frames land in lab/drawn-demo/out/bg/ (gitignored); a frame already there is not drawn again.
+Frames land in lab/drawn-demo/out/bg/ for the painted look and out/bg/<look>/ for the others
+(gitignored); a frame already there is not drawn again.
 """
 
 import argparse
@@ -23,19 +28,33 @@ from pipeline.costs import BudgetExceeded, Ledger, MeteredImages
 from pipeline.env import load_env
 from pipeline.state import StateStore
 
-OUT = Path(__file__).resolve().parent / "out" / "bg"
+BG = Path(__file__).resolve().parent / "out" / "bg"
 STEP = "lab_backgrounds"
 SEED = 2214
 WIDTH, HEIGHT = 720, 1280
 
-# The same look for every room: painted, dark, empty, and nothing that reads as writing.
-STYLE = (
-    "Hand-painted 2D animation background for a dark animated horror short. Painterly, soft "
-    "brush texture, simple confident shapes, cinematic night lighting, deep shadows, muted "
-    "palette of cold blues with one warm light source. Completely empty: no people, no "
-    "animals, no figures, no faces, no silhouettes. No text anywhere: no letters, no numbers, "
-    "no signs, no labels, no logos, no clock digits. Vertical 9:16 frame."
+# Every room: dark, empty, and nothing that reads as writing.
+EMPTY = (
+    "Completely empty: no people, no animals, no figures, no faces, no silhouettes. No text "
+    "anywhere: no letters, no numbers, no signs, no labels, no logos, no clock digits. "
+    "Vertical 9:16 frame."
 )
+LOOKS = {
+    "painted": (
+        "Hand-painted 2D animation background for a dark animated horror short. Painterly, "
+        "soft brush texture, simple confident shapes, cinematic night lighting, deep shadows, "
+        "muted palette of cold blues with one warm light source. " + EMPTY
+    ),
+    # The look of our code-drawn characters, so they belong in the room.
+    "graphic": (
+        "2D cartoon animation background for a dark animated horror short, in the style of a "
+        "hand-inked animated series: bold dark ink outlines that vary in thickness and wobble "
+        "slightly like a hand-drawn line, flat colour fills in two tones (a lit tone and a "
+        "shadow tone) with a little pencil hatching in the shadows, light paper grain. Simple, "
+        "readable shapes, not photorealistic, no soft airbrush gradients. Night: a cold blue "
+        "palette with one warm light source. " + EMPTY
+    ),
+}
 
 ROOMS = {
     "living-room": (
@@ -66,7 +85,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--pay", action="store_true", help="draw: this spends money")
     parser.add_argument("--max-usd", type=float, default=0.25)
     parser.add_argument("--rooms", help="comma-separated names (default: all)")
+    parser.add_argument("--look", choices=sorted(LOOKS), default="painted")
     args = parser.parse_args(argv)
+    out = BG if args.look == "painted" else BG / args.look
 
     channel = load_channel()
     chain = channel.models.images
@@ -76,11 +97,11 @@ def main(argv: list[str] | None = None) -> int:
     if unknown:
         print(f"unknown rooms: {', '.join(unknown)} (have: {', '.join(ROOMS)})")
         return 2
-    todo = [n for n in names if not (OUT / f"{n}.png").exists()]
+    todo = [n for n in names if not (out / f"{n}.png").exists()]
     client = fal_images(chain, model)
     price = client.price(WIDTH, HEIGHT)
     total = price * len(todo)
-    print(f"model {model}, ${price:.3f} a frame")
+    print(f"model {model}, look {args.look}, ${price:.3f} a frame")
     for n in names:
         print(f"  {n:<12} {'already drawn' if n not in todo else f'${price:.3f}'}")
     print(f"total ${total:.2f} (limit ${args.max_usd:.2f})")
@@ -97,7 +118,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"error  {API_KEY_ENV} is not set: add it to .env")
         return 2
     client = fal_images(chain, model)  # again, now that the key is in the environment
-    OUT.mkdir(parents=True, exist_ok=True)
+    out.mkdir(parents=True, exist_ok=True)
     runs = Path("runs")
     runs.mkdir(exist_ok=True)
     with StateStore(runs / "pipeline.db") as store:
@@ -105,7 +126,7 @@ def main(argv: list[str] | None = None) -> int:
         metered = MeteredImages(client, ledger)
         with ledger.scope(None, STEP):
             for n in todo:
-                prompt = f"{ROOMS[n]} {STYLE}"
+                prompt = f"{ROOMS[n]} {LOOKS[args.look]}"
                 try:
                     result = metered.generate(ImageRequest(prompt, SEED, WIDTH, HEIGHT))
                 except BudgetExceeded as e:
@@ -114,7 +135,7 @@ def main(argv: list[str] | None = None) -> int:
                 except (TransientAdapterError, PermanentAdapterError) as e:
                     print(f"  {n:<12} FAILED  {e}")
                     continue
-                path = OUT / f"{n}.{result.format}"
+                path = out / f"{n}.{result.format}"
                 path.write_bytes(result.image)
                 print(f"  {n:<12} {result.width}x{result.height}  ${result.cost_usd:.3f}  {path}")
     return 0

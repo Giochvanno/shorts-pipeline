@@ -41,7 +41,7 @@ sans font found at runtime (DejaVu, Segoe UI or Arial), never copied into the re
 
 ## Two looks
 
-`LOOK=sketch` switches on the hand-drawn look. The default stays the original demo.
+The hand-drawn look is the default. `LOOK=clean` renders the first demo exactly as it was.
 
 - **Line:** every contour is redrawn through jittered points. The jitter is re-seeded 12 times
   a second (line boil), and each shape also keeps a slow, fixed wobble, so nothing is a
@@ -57,11 +57,13 @@ sans font found at runtime (DejaVu, Segoe UI or Arial), never copied into the re
 - **Staging:** contact shadows under furniture and feet, captions below the Shorts header.
 
 ```bash
-LOOK=sketch uv run --with pycairo --with pillow --with scipy python lab/drawn-demo/film.py stills 3.6 9.5
+LOOK=clean uv run --with pycairo --with pillow --with scipy python lab/drawn-demo/film.py stills 3.6 9.5
 ```
 
-In PowerShell, set `$env:LOOK = "sketch"` first. So far only shots 1 and 3 have been checked
-in this look.
+In PowerShell, set `$env:LOOK = "clean"` first. In this look the captions of every shot sit in
+the Shorts safe area, the thumbs have nails, the lock-screen message fits its card, and the
+last line comes earlier so it can be read before the fade. The film posted as the channel's
+first animated Short (29 s) is `film.py shots` then `film.py join` in this look.
 
 ## Painted backgrounds (the hybrid test)
 
@@ -73,7 +75,12 @@ experiment, and does not draw a room again once its file exists.
 ```bash
 uv run python lab/drawn-demo/backgrounds.py          # the plan and its price, free
 uv run python lab/drawn-demo/backgrounds.py --pay    # about $0.15 with Nano Banana 2.1
+uv run python lab/drawn-demo/backgrounds.py --look graphic --pay   # ink lines, like our characters
 ```
+
+The painted rooms came out rich and fully empty (no people, no text), but in perspective and
+softer than our ink-lined characters, so a character on them looks a little pasted on.
+`--look graphic` asks for the characters' own look.
 
 ## What we learned
 
