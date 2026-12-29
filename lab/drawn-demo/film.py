@@ -50,8 +50,9 @@ from engine import (
 )
 from rig import REST, SKIN, Character, bob, fk, walk_pose
 
-# LOOK=sketch: the hand-drawn treatment, contact shadows and captions in the Shorts safe area.
-NEW_LOOK = os.environ.get("LOOK") == "sketch"
+# The hand-drawn look (the default), with contact shadows and captions in the Shorts safe
+# area. LOOK=clean renders the first demo exactly as it was.
+NEW_LOOK = os.environ.get("LOOK", "sketch") != "clean"
 SAFE_TOP = 250  # the Shorts header covers the top ~11.5% of the frame
 
 DUR = 29.0
@@ -63,6 +64,7 @@ TYPE_S = font("type", 60)
 WHISPER = font("type", 58)
 SANS = font("sans", 36)
 SANS_S = font("sans", 27)
+SANS_XS = font("sans", 23)
 SANS_B = font("sans_b", 34)
 CLOCK = font("light", 190)
 
@@ -487,8 +489,28 @@ def draw_hands_back(c, t, light):
         part(c, lambda c: capsule(c, (840, y + 10), 30, (908, y - 4), 27), SKIN, light, 5, 0.62)
 
 
+def thumb(c, base, tip, light, r0=46, r1=33):
+    """A thumb with a nail, so it reads as a thumb and not a stick."""
+    part(c, lambda c: capsule(c, base, r0, tip, r1), SKIN, light, 5, 0.62)
+    ang = math.atan2(tip[1] - base[1], tip[0] - base[0])
+    nx, ny = tip[0] - math.cos(ang) * r1 * 0.45, tip[1] - math.sin(ang) * r1 * 0.45
+    part(
+        c,
+        lambda c: ellipse(c, nx, ny, r1 * 0.62, r1 * 0.48, ang),
+        (0.97, 0.9, 0.86),
+        light,
+        2.2,
+        0.8,
+        hatch=False,
+    )
+
+
 def draw_thumbs(c, t, light):
     tw = math.sin(t * 11) * 2 * seg(t, 6.9, 7.0)
+    if NEW_LOOK:
+        thumb(c, (250, 1660), (334 + tw, 1500), light, 50, 36)
+        thumb(c, (830, 1660), (748 - tw, 1510), light, 50, 36)
+        return
     part(c, lambda c: capsule(c, (250, 1640), 46, (352 + tw, 1452), 33), SKIN, light, 5, 0.62)
     part(c, lambda c: capsule(c, (830, 1640), 46, (735 - tw, 1470), 33), SKIN, light, 5, 0.62)
     for x0, y0, x1, y1 in ((352 + tw, 1452, 330, 1478), (735 - tw, 1470, 757, 1494)):
@@ -1105,7 +1127,15 @@ def s4_frame(t):
         a = seg(t, 13.6, 13.75) * (1 - 0.35 * seg(t, 14.4, 15.0))
         j = (wobble(t * 3, 4.0) * 2, wobble(t * 3, 5.0) * 2)
         put_text(
-            frame, "don't.", TYPE, GREY_T, 120 + j[0], 1480 + j[1], anchor="left", alpha=a, blur=1.2
+            frame,
+            "don't.",
+            TYPE,
+            GREY_T,
+            120 + j[0],
+            (1250 if NEW_LOOK else 1480) + j[1],
+            anchor="left",
+            alpha=a,
+            blur=1.2,
         )
     return frame, {}
 
@@ -1421,7 +1451,7 @@ def s5_frame(t):
             WHISPER,
             (205, 208, 220),
             W / 2,
-            230,
+            SAFE_TOP + 40 if NEW_LOOK else 230,
             alpha=a,
             shown=typed(t, 15.7, 15),
             blur=0.8,
@@ -1434,7 +1464,7 @@ def s5_frame(t):
             WHISPER,
             (205, 208, 220),
             W / 2,
-            310,
+            SAFE_TOP + 120 if NEW_LOOK else 310,
             alpha=a,
             shown=typed(t, 16.8, 17),
             blur=0.8,
@@ -1691,7 +1721,8 @@ def s7_frame(t):
     s, c = new_canvas()
     c.set_source_rgb(0, 0, 0)
     c.paint()
-    on = seg(t, 25.3, 25.42) * (1 - 0.6 * seg(t, 27.0, 27.4))
+    dim_at = 26.2 if NEW_LOOK else 27.0
+    on = seg(t, 25.3, 25.42) * (1 - 0.6 * seg(t, dim_at, dim_at + 0.4))
     x0, y0, x1, y1 = 300, 360, 780, 1300
     if on > 0:
         # the hand holding it in the dark: sleeve and palm behind, fingertips at the far edge
@@ -1730,7 +1761,10 @@ def s7_frame(t):
             c.set_source_rgba(0.25, 0.75, 0.38, on * slide)
             rrect(c, x0 + 50, ny + 26, 54, 54, 14)
             c.fill()
-        part(c, lambda c: capsule(c, (330, 1335), 34, (310, 1250), 28), SKIN, (0, -8), 5, 0.6)
+        if NEW_LOOK:
+            thumb(c, (334, 1345), (312, 1262), (0, -8), 34, 27)
+        else:
+            part(c, lambda c: capsule(c, (330, 1335), 34, (310, 1250), 28), SKIN, (0, -8), 5, 0.6)
     frame = to_bgr(s)
     lm = LightMap((0.05, 0.05, 0.07))
     if on > 0:
@@ -1779,7 +1813,7 @@ def s7_frame(t):
             put_text(
                 frame,
                 "why are you whispering?",
-                SANS_S,
+                SANS_XS if NEW_LOOK else SANS_S,
                 (230, 230, 236),
                 x0 + 124,
                 ny + 80,
@@ -1787,6 +1821,10 @@ def s7_frame(t):
                 alpha=sl * a,
                 shadow=False,
             )
+    if NEW_LOOK:  # over the dimmed screen, clear of the Shorts UI, and long enough to read
+        put_text(frame, "one of them", TYPE, WHITE_T, W / 2, 1010, shown=typed(t, 26.2, 14))
+        put_text(frame, "is lying.", TYPE, RED_T, W / 2, 1105, shown=typed(t, 27.0, 14))
+        return frame, {"fade": 1 - seg(t, 28.4, 29.0)}
     if t >= 27.0:
         put_text(frame, "one of them", TYPE, WHITE_T, W / 2, 1440, shown=typed(t, 27.0, 14))
         put_text(frame, "is lying.", TYPE, RED_T, W / 2, 1540, shown=typed(t, 27.8, 14))
