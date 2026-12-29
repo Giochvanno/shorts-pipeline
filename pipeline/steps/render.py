@@ -22,7 +22,7 @@ plain relative names: no Windows path escaping ("C\\:/...") anywhere.
 import shutil
 import tempfile
 import textwrap
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Buffer, Callable, Iterable, Iterator, Sequence
 from itertools import pairwise
 from pathlib import Path
 from typing import Literal
@@ -193,14 +193,30 @@ DUCK = "sidechaincompress=threshold=0.03:ratio=6:attack=15:release=350"
 
 
 def _audio_filters(
-    voice_input: int, beds: Sequence[tuple[int, float]], *, voice_gain_db: float
+    voice_input: int,
+    beds: Sequence[tuple[int, float]],
+    *,
+    voice_gain_db: float,
+    over: Sequence[tuple[int, float]] = (),
 ) -> list[str]:
-    """`beds`: (input, gain dB) of what plays under the voice (music, glitch static)."""
+    """`beds`: (input, gain dB) of what plays under the voice (music, glitch static).
+    `over`: the same for sounds that are never ducked (a drawn video's knocks and stings)."""
     stereo = "aformat=sample_rates=48000:channel_layouts=stereo"
     limiter = f"aresample={OVERSAMPLE_HZ},alimiter=limit={PEAK_LIMIT}:level=false,aresample=48000"
     voice = f"[{voice_input}:a]{stereo},volume={voice_gain_db:.2f}dB"
+    extra = [
+        f"[{index}:a]{stereo},volume={gain:.2f}dB[over{k}]" for k, (index, gain) in enumerate(over)
+    ]
+    tops = "".join(f"[over{k}]" for k in range(len(over)))
+    mix = "amix=inputs={n}:duration=first:dropout_transition=0:normalize=0"
     if not beds:
-        return [f"{voice},{limiter}[aout]"]
+        if not over:
+            return [f"{voice},{limiter}[aout]"]
+        return [
+            f"{voice}[voice]",
+            *extra,
+            f"[voice]{tops}{mix.format(n=1 + len(over))},{limiter}[aout]",
+        ]
     graph = [f"{voice},asplit=2[voice][key]"]
     labels = []
     for k, (index, gain) in enumerate(beds):
@@ -214,10 +230,8 @@ def _audio_filters(
         )
         bed = "[beds]"
     graph.append(f"{bed}[key]{DUCK}[ducked]")
-    graph.append(
-        "[voice][ducked]amix=inputs=2:duration=first:dropout_transition=0:normalize=0,"
-        f"{limiter}[aout]"
-    )
+    graph += extra
+    graph.append(f"[voice][ducked]{tops}{mix.format(n=2 + len(over))},{limiter}[aout]")
     return graph
 
 
@@ -249,18 +263,70 @@ def render_video(
     each moving frame (a look); `sfx` plays `sfx_db` under the voice (glitch static).
     `scene_counts` (frames per scene) replaces timing by `scene_weights`.
     """
-    if subtitles is not None and not has_filter("ass"):
-        raise MediaError(
-            "this FFmpeg has no libass (the `ass` filter) for captions: install a full build"
-            " (on Windows: the 'full' build from gyan.dev)"
-        )
+    _need_libass(subtitles)
     if len(frames) != len(scene_weights):
         raise ValueError("one frame per scene is required")
     counts = list(scene_counts) if scene_counts else frame_counts(scene_weights, duration_s)
     if len(counts) != len(frames):
         raise ValueError("one frame count per scene is required")
-    hook_lines = wrap_hook(hook)
     stills = [motion.load_still(frame) for frame in frames]  # fail before FFmpeg starts
+    encode(
+        feed=_moving_frames(stills, counts, frame_filter),
+        counts=counts,
+        voice=voice,
+        duration_s=duration_s,
+        hook=hook,
+        font=font,
+        output=output,
+        zone=zone,
+        hook_at=hook_at,
+        music=music,
+        duck_db=duck_db,
+        subtitles=subtitles,
+        hook_font=hook_font,
+        hook_color=hook_color,
+        sfx=sfx,
+        sfx_db=sfx_db,
+        # Moving frames cost more to draw and encode than stills: a 45 s Short takes
+        # well under a minute on a desktop; 8x its length is a generous backstop.
+        timeout_s=max(120.0, 8 * duration_s),
+    )
+
+
+def _need_libass(subtitles: str | None) -> None:
+    if subtitles is not None and not has_filter("ass"):
+        raise MediaError(
+            "this FFmpeg has no libass (the `ass` filter) for captions: install a full build"
+            " (on Windows: the 'full' build from gyan.dev)"
+        )
+
+
+def encode(
+    *,
+    feed: Iterable[Buffer],
+    counts: Sequence[int],
+    voice: Path,
+    duration_s: float,
+    hook: str,
+    font: Path,
+    output: Path,
+    zone: SafeZone,
+    hook_at: HookPlace = "low",
+    music: Path | None = None,
+    duck_db: float = 18.0,
+    subtitles: str | None = None,
+    hook_font: Path | None = None,
+    hook_color: str = "#FFFFFF",
+    sfx: Path | None = None,
+    sfx_db: float = 22.0,
+    effects: Path | None = None,
+    timeout_s: float = 600.0,
+) -> None:
+    """Frames already drawn (`feed`: WIDTH x HEIGHT rgb24, one per item, counts per scene)
+    + voice, music, sounds, hook and captions -> the video. `effects` plays at its own level,
+    never ducked under the voice (a drawn video's knocks and stings)."""
+    _need_libass(subtitles)
+    hook_lines = wrap_hook(hook)
     voice_level = measure_loudness(voice)
     voice_gain = gain_db(voice_level.integrated_lufs if voice_level else None, LOUDNESS_LUFS)
     music_gain = -duck_db  # an unmeasurable track keeps its own level, ducked
@@ -280,6 +346,10 @@ def render_video(
         sfx_gain = gain_db(sfx_level.integrated_lufs, LOUDNESS_LUFS - sfx_db)
         beds.append((voice_input + 1 + len(beds), sfx_gain))
         args += ["-i", str(sfx.resolve())]
+    over: list[tuple[int, float]] = []
+    if effects is not None:
+        over.append((voice_input + 1 + len(beds), 0.0))
+        args += ["-i", str(effects.resolve())]
 
     graph = _video_filters(
         hook_lines,
@@ -289,7 +359,7 @@ def render_video(
         place=hook_at,
         hook_color=hook_color,
     )
-    graph += _audio_filters(voice_input, beds, voice_gain_db=voice_gain)
+    graph += _audio_filters(voice_input, beds, voice_gain_db=voice_gain, over=over)
     tmp = output.with_name(output.stem + ".tmp" + output.suffix)  # FFmpeg needs the .mp4 suffix
     args += [
         "-filter_complex", ";".join(graph),
@@ -313,14 +383,7 @@ def render_video(
         for n, line in enumerate(hook_lines):
             (scratch / f"hook_{n}.txt").write_text(line, encoding="utf-8")
         try:
-            # Moving frames cost more to draw and encode than stills: a 45 s Short takes
-            # well under a minute on a desktop; 8x its length is a generous backstop.
-            run_ffmpeg(
-                args,
-                cwd=scratch,
-                timeout_s=max(120.0, 8 * duration_s),
-                feed=_moving_frames(stills, counts, frame_filter),
-            )
+            run_ffmpeg(args, cwd=scratch, timeout_s=timeout_s, feed=feed)
         except MediaError:
             tmp.unlink(missing_ok=True)
             raise
@@ -339,13 +402,17 @@ def _moving_frames(
 
 
 def run(ctx: StepContext) -> StepResult:
+    if ctx.series.drawn is not None:  # every frame drawn in code from the storyboard
+        from pipeline.steps import drawn  # here, not at the top: it builds on this module
+
+        return drawn.run(ctx)
     scenes = script_step.load(ctx.run_dir).scenes
     frames = visuals_step.frame_paths(ctx.run_dir, len(scenes))
     spoken, spoken_s = voice_step.voice_file(ctx.run_dir)
     font = font_path(ctx.series.captions.font)
     hook_font = font_path(ctx.series.captions.hook_font) if ctx.series.captions.hook_font else None
     hook_color = ctx.series.captions.hook_color or "#FFFFFF"
-    track = _library_track(ctx)
+    track = library_track(ctx)
     weights = [max(len(s.narration.split()), 1) for s in scenes]
     scene_words = [len(s.narration.split()) for s in scenes]
     hook = scenes[0].narration
@@ -412,7 +479,7 @@ def run(ctx: StepContext) -> StepResult:
             ],
             "motion": [motion.ZOOM, motion.SIDE_DRIFT, motion.UP_DRIFT],
             "hook_style": [file_hash(hook_font) if hook_font else None, hook_color],
-            "music": _music_key(ctx, track, duration),
+            "music": music_key(ctx, track, duration),
             "look": _look_key(ctx),
         }
     )
@@ -510,7 +577,7 @@ def _look(
     return vhs, sfx, f"look: vhs{osd}, {len(windows)} glitches"
 
 
-def _library_track(ctx: StepContext) -> Track | None:
+def library_track(ctx: StepContext) -> Track | None:
     try:
         library = load_library(music_module.MUSIC_DIR)
     except MusicError as e:
@@ -518,7 +585,7 @@ def _library_track(ctx: StepContext) -> Track | None:
     return choose_track(library, ctx.series.music.moods, ctx.video_id)
 
 
-def _music_key(ctx: StepContext, track: Track | None, duration_s: float) -> object:
+def music_key(ctx: StepContext, track: Track | None, duration_s: float) -> object:
     """What the music depends on: the track's bytes, or everything the drone is made of."""
     music = ctx.series.music
     if track is not None:

@@ -15,10 +15,11 @@ An AI pipeline that turns an idea into a ready-to-publish YouTube Short.
   upload text (titles, description, hashtags, pinned comment) next to the video.
 - **In progress:** drawn videos, a second renderer: frames drawn in code (a jointed character,
   light maps, a hand-drawn ink look) from a storyboard the model writes
-  ([decision](docs/decisions/drawn-renderer.md)). The foundation, the first places (rooms
-  drawn in code, with state and named spots) and the storyboard the writer fills in are
-  built and tested; the drawn render is next. The channel's first animated Short came out
-  of `lab/drawn-demo/`.
+  ([decision](docs/decisions/drawn-renderer.md)). Built and tested end to end: the places
+  (rooms drawn in code, with state and named spots), the storyboard the writer fills in,
+  and the drawn render (the hero acting on the voice's timing, a phone chat, light, sounds
+  synthesized here). The series is `drawn-horror`; the channel's first animated Short came
+  out of `lab/drawn-demo/`, the first one made by the pipeline is next.
 - **Planned:** animated scenes (the video adapter and the parallax are built and tested, the
   render does not call them yet), recurring creatures and places, long videos assembled from
   parts, upload. Until then a person watches the video and uploads it.
@@ -113,7 +114,8 @@ assets/fonts/        Montserrat ExtraBold, Special Elite, Anton + their licences
 assets/music/        your music library, kept off git (licences): see its README.md
 config/              channel.yaml (models, budget, upload) + series/*.yaml (style bibles)
                      + topics/*.yaml; everything about a niche lives in its series file:
-                     fact-of-day (facts with sources), analog-horror (original fiction)
+                     fact-of-day (facts with sources), analog-horror (original fiction),
+                     drawn-horror (original fiction, every frame drawn in code)
 lab/                 experiments before they become code: drawn-demo (a 29 s short drawn and
                      scored in code, the first animated Short)
 pipeline/            core library
@@ -124,6 +126,10 @@ pipeline/            core library
                      options per video, state per frame (knocks, a door ajar), named spots
     storyboard.py    what a drawn video's writer may say: shots, camera, the hero, changes,
                      sounds, phone chats; checked against the library before a frame is drawn
+    film.py          a storyboard on a timeline: the places' state over time, the hero's
+                     actions (walk, look, reach by IK, startle, turn), camera, light, sounds
+    phone.py         the phone shot: a chat that types, pops in and scrolls
+    sound.py         knocks, creaks, a buzz, a sting...: synthesized with numpy, $0
   config.py          typed config schema; hard rules live in code, not YAML
   state.py           SQLite: step statuses (paused_budget too), restart where it stopped, crash recovery,
                      every frame review with its reasons (counted by status)
@@ -141,6 +147,8 @@ pipeline/            core library
   steps/             script, voice, visuals, captions, render, package (idea, qa, publish later)
                      script: for a drawn series, a storyboard (steps/storyboard.py), and the
                      script beside it so voice, captions and upload text work unchanged
+                     render: for a drawn series (steps/drawn.py), every frame drawn in code in
+                     parallel, with the voice, music, synthesized sounds and red keywords
                      voice: synthesized, then checked by listening (whisper), redone if wrong
                      captions: script words + provider (or whisper) timings, aligned with a diff
                      visuals: every new frame reviewed (--real vision); a turned-down one goes to

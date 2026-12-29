@@ -152,9 +152,10 @@ def test_the_director_gets_one_rewrite_in_its_own_words(dctx: StepContext) -> No
 
 def test_a_drawn_video_never_pays_for_images(dctx: StepContext) -> None:
     script.run(dctx)
-    with pytest.raises(StepError, match="drawn in code") as caught:
-        visuals.run(dctx)
-    assert not caught.value.retryable
+    skipped = visuals.run(dctx)
+    assert skipped.outputs == () and skipped.cost_usd == 0
+    assert "draws every frame in code" in skipped.notes[0]
+    assert not (dctx.run_dir / "frames").exists()
 
 
 def test_a_photo_series_has_no_storyboard(ctx: StepContext) -> None:

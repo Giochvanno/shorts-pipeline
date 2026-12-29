@@ -171,7 +171,7 @@ class Character:
         x: float,
         y: float,
         s: float = 1.0,
-        facing: int = 1,
+        facing: float = 1,
         light: Point = (7, -5),
         hand_item: HandItem | None = None,
         silhouette: bool = False,
