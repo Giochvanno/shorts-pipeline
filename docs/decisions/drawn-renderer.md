@@ -1,7 +1,7 @@
 # ADR: drawn videos, a second renderer next to the photo frames
 
 - **Status:** accepted, 2026-12-29. The renderer's foundation is built (`pipeline/animate/`),
-  and the first places with it; the storyboard and the render step come next.
+  with the first places and the storyboard; the render step comes next.
 - **Decision:** a video can be drawn in code instead of from image-model frames. The model
   writes the storyboard in a fixed vocabulary, and code draws it from a growing library
   (rooms, props, poses, creatures, sounds). New library pieces are written by Claude Code
@@ -68,3 +68,22 @@ state that changes it from frame to frame (`knock`, `feet`, `closet`, `eyes`...)
 names its spots (a seat, the front door, the wardrobe gap), so a storyboard stages a shot
 by name: "bedroom, lamp on; hero sits at bed; closet opens to 0.6 at 3.2 s". The photo
 pipeline keeps Nano Banana for its own frames.
+
+## The storyboard
+
+A drawn series (`drawn:` in its config) gets a storyboard instead of image prompts
+(`pipeline/animate/storyboard.py`, written by the script step). Its vocabulary is the
+library: the places with their options, spots and states are listed in the prompt from the
+code itself, and a shot is a place, a camera (wide, medium, close) with a focus and a move,
+the hero (where, feeling, what they hold, one action), changes to the place's state over
+the shot, sound cues, or a phone chat or a black screen. Times are fractions of a shot,
+because only the voice knows how long a line takes.
+
+Code turns down what would not draw or read before a frame is drawn: unknown places,
+spots, options or states; a walk longer than its shot; a reach beyond the arm; eyes in a
+wardrobe that is shut (states carry over between shots); a small thing in a wide shot; two
+shots framed the same in a row; lines too long for a cut every few seconds. The director
+gets its own questionnaire ("will it read on a phone" in place of "can an image model draw
+it"), and the writer rewrites once, as for photo scripts. The script beside the storyboard
+(one scene per shot, a sentence on what it shows) lets the voice, the captions, the upload
+text and the series' memory work unchanged. The image step refuses a drawn series.

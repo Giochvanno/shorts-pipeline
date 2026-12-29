@@ -9,7 +9,7 @@ from typing import ClassVar
 from pipeline.animate.canvas import RGB, SHORTS, Ctx
 from pipeline.animate.ink import Ink, vgrad
 from pipeline.animate.light import LightMap
-from pipeline.animate.places.base import Place, Spot, State, get, path
+from pipeline.animate.places.base import Control, Place, Spot, State, path
 from pipeline.animate.shapes import capsule, circle, ellipse, poly, rrect
 
 H = SHORTS.height
@@ -27,19 +27,31 @@ class Hallway(Place):
     floor: ClassVar[float] = FLOOR
     stand: ClassVar[float] = 1478.0
     scale: ClassVar[float] = 1.04
+    about: ClassVar[str] = (
+        "a long hall to the front door, wide enough to walk along: the living-room doorway at"
+        " the left, a small table with keys, coats, a mirror, the front door at the right"
+    )
     spots: ClassVar[Mapping[str, Spot]] = {
-        "living_doorway": Spot(300, 1478),
-        "console": Spot(750, 1098, "thing"),
-        "keys": Spot(771, 1082, "thing"),
-        "coats": Spot(1280, 980, "thing"),
-        "mirror": Spot(1680, 830, "thing"),
-        "front_door": Spot(1850, 1478),  # standing just in front of it, facing it
-        "peephole": Spot(*KNOB, "thing"),
-        "lock": Spot(2096, 1000, "thing"),
-        "chain": Spot(2080, 910, "thing"),
-        "under_door": Spot(2190, FLOOR, "thing"),
+        "living_doorway": Spot(300, 1478, note="the left end, by the living-room doorway"),
+        "console": Spot(750, 1098, "thing", "a small table with a bowl and a lamp"),
+        "keys": Spot(771, 1082, "thing", "keys with a yellow tag in the bowl"),
+        "coats": Spot(1280, 980, "thing", "coats on hooks"),
+        "mirror": Spot(1680, 830, "thing", "a round mirror"),
+        "front_door": Spot(1850, 1478, note="just in front of the front door, facing it"),
+        "peephole": Spot(*KNOB, "thing", "the peephole, lit from outside"),
+        "lock": Spot(2096, 1000, "thing", "the lock and the door handle"),
+        "chain": Spot(2080, 910, "thing", "the door chain"),
+        "under_door": Spot(2190, FLOOR, "thing", "the gap under the front door"),
     }
-    states: ClassVar[frozenset[str]] = frozenset({"knock", "outside", "feet"})
+    states: ClassVar[Mapping[str, Control]] = {
+        "knock": Control("a knock on the front door: it jumps", pulse=True),
+        "outside": Control(
+            "light from outside, under the door and in the peephole: 0 dark, 1 on", default=1.0
+        ),
+        "feet": Control(
+            "two shadows of feet in the light under the door: 0 none, 1 there", small="under_door"
+        ),
+    }
 
     wall: RGB = (0.42, 0.42, 0.48)
     wainscot: RGB = (0.34, 0.34, 0.39)
@@ -92,8 +104,8 @@ class Hallway(Place):
             ink.part(c, lambda q: circle(q, 1680, 830, 86), (0.3, 0.28, 0.24), (4, -3), 4)
             vgrad(c, 1606, 756, 148, 148, (0.2, 0.24, 0.3), (0.1, 0.12, 0.16))
             ink.line(c, [(1630, 790), (1660, 770)], 6, (0.55, 0.6, 0.7), 0.5)
-        self._door(c, ink, get(state, "knock", 0.0), get(state, "outside", 1.0))
-        feet = get(state, "feet", 0.0)
+        self._door(c, ink, self.level(state, "knock"), self.level(state, "outside"))
+        feet = self.level(state, "feet")
         if feet > 0:  # something stands outside: two gaps in the light
             c.set_source_rgba(0.05, 0.04, 0.04, min(1.0, feet))
             for fx in FEET:
@@ -163,11 +175,16 @@ class Hallway(Place):
             c.rectangle(DOOR_X0, FLOOR - 8, DOOR_X1 - DOOR_X0, 8)
             c.fill()
 
+    def unseen(self, key: str, state: State) -> str | None:
+        if key == "feet" and self.level(state, "outside") < 0.3:
+            return "feet only show against the light under the door: turn outside up first"
+        return None
+
     def ambient(self, state: State) -> RGB:
         return (0.30, 0.31, 0.40)
 
     def light(self, lm: LightMap, t: float, state: State) -> None:
-        outside = get(state, "outside", 1.0)
+        outside = self.level(state, "outside")
         lm.point(80, 1000, 900, (0.42, 0.5, 0.75), 1.0)  # from the living room
         if self.mirror:
             lm.point(1680, 830, 300, (0.35, 0.4, 0.55), 0.5)
@@ -184,7 +201,7 @@ class Hallway(Place):
         lm.point(2190, FLOOR, 520, warm, 1.25 * outside)
         lm.point(2190, FLOOR - 4, 120, (1.0, 0.7, 0.4), 1.5 * outside)
         lm.point(*KNOB, 60, (1.0, 0.7, 0.4), 1.6 * outside)
-        feet = get(state, "feet", 0.0)
+        feet = self.level(state, "feet")
         if feet > 0:
             for fx in FEET:
                 lean = (fx - 2190) * 0.6

@@ -15,9 +15,10 @@ An AI pipeline that turns an idea into a ready-to-publish YouTube Short.
   upload text (titles, description, hashtags, pinned comment) next to the video.
 - **In progress:** drawn videos, a second renderer: frames drawn in code (a jointed character,
   light maps, a hand-drawn ink look) from a storyboard the model writes
-  ([decision](docs/decisions/drawn-renderer.md)). The foundation and the first places
-  (rooms drawn in code, with state and named spots) are built and tested; the channel's
-  first animated Short came out of `lab/drawn-demo/`.
+  ([decision](docs/decisions/drawn-renderer.md)). The foundation, the first places (rooms
+  drawn in code, with state and named spots) and the storyboard the writer fills in are
+  built and tested; the drawn render is next. The channel's first animated Short came out
+  of `lab/drawn-demo/`.
 - **Planned:** animated scenes (the video adapter and the parallax are built and tested, the
   render does not call them yet), recurring creatures and places, long videos assembled from
   parts, upload. Until then a person watches the video and uploads it.
@@ -121,6 +122,8 @@ pipeline/            core library
                      text and the Shorts safe area, post (grain, paper, glitch), encoding
     places/          the rooms drawn stories happen in (living room, hallway, bedroom):
                      options per video, state per frame (knocks, a door ajar), named spots
+    storyboard.py    what a drawn video's writer may say: shots, camera, the hero, changes,
+                     sounds, phone chats; checked against the library before a frame is drawn
   config.py          typed config schema; hard rules live in code, not YAML
   state.py           SQLite: step statuses (paused_budget too), restart where it stopped, crash recovery,
                      every frame review with its reasons (counted by status)
@@ -131,10 +134,13 @@ pipeline/            core library
   ass.py             word-by-word captions as ASS subtitles (libass), spoken word highlighted
   cli.py             run / resume / status / check-config
   director.py        a second Claude reads the storyboard (hook, repeats, image vs line,
-                     what image models cannot draw); code decides, the writer rewrites once
+                     what image models cannot draw, or for drawn videos what will not read);
+                     code decides, the writer rewrites once
   pacing.py          pauses after sentences and scenes put into the voice; captions and cuts
                      move with them, each scene cut just before its first spoken word
   steps/             script, voice, visuals, captions, render, package (idea, qa, publish later)
+                     script: for a drawn series, a storyboard (steps/storyboard.py), and the
+                     script beside it so voice, captions and upload text work unchanged
                      voice: synthesized, then checked by listening (whisper), redone if wrong
                      captions: script words + provider (or whisper) timings, aligned with a diff
                      visuals: every new frame reviewed (--real vision); a turned-down one goes to

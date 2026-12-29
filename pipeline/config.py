@@ -542,6 +542,14 @@ class AnimationConfig(_Strict):
     mode: Literal["all", "key", "hook_only"] = "key"
 
 
+class DrawnConfig(_Strict):
+    """Drawn videos (pipeline/animate, docs/decisions/drawn-renderer.md): the frames are
+    drawn in code from a storyboard the script step writes, not by an image model."""
+
+    places: list[str] = Field(default_factory=list)  # the places it may use; empty: all
+    max_shot_s: float = Field(default=4.5, ge=2.0, le=8.0)  # the longest line, spoken
+
+
 _HASHTAG = re.compile(r"^#\w+$")
 MAX_SERIES_HASHTAGS = 5
 
@@ -580,6 +588,7 @@ class SeriesConfig(_Strict):
     music: MusicConfig
     qa: QaConfig
     package: PackageConfig = PackageConfig()
+    drawn: DrawnConfig | None = None  # set: the frames are drawn in code from a storyboard
 
     @field_validator("id")
     @classmethod

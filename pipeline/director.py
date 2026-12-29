@@ -10,6 +10,9 @@ gets one rewrite with them. A rewrite that breaks a code check fails the step as
 On by series (`script.director`). Videos 16-18 are why: a scene that needed a joint
 bent backward failed three frames, a house drawn from the street, and the same front
 door in four of nine scenes, all visible in the text before a cent was spent.
+
+A drawn series has its own questionnaire (director_drawn_system.md): its frames are drawn
+in code, so "can an image model draw it" becomes "will it read on a phone".
 """
 
 import json
@@ -25,6 +28,9 @@ from pipeline.steps.base import StepError
 
 PROMPTS_DIR = Path(__file__).resolve().parent / "prompts"
 SYSTEM_FILE = "director_system.md"
+DRAWN_SYSTEM_FILE = "director_drawn_system.md"  # drawn videos: frames in code, not images
+CANNOT_DRAW = "image models cannot draw this well"
+WILL_NOT_READ = "a viewer will not read this on a phone"
 
 
 class _Model(BaseModel):
@@ -83,8 +89,8 @@ class Storyboard(Protocol):
     def scenes(self) -> Sequence[_Scene]: ...
 
 
-def system_prompt() -> str:
-    return (PROMPTS_DIR / SYSTEM_FILE).read_text(encoding="utf-8")
+def system_prompt(file: str = SYSTEM_FILE) -> str:
+    return (PROMPTS_DIR / file).read_text(encoding="utf-8")
 
 
 def storyboard(script: Storyboard) -> str:
@@ -105,6 +111,15 @@ def storyboard(script: Storyboard) -> str:
 
 def request(topic: str, script: Storyboard, recent: Sequence[str] = ()) -> LlmRequest:
     """`recent`: the series' memory, one line per earlier video (script.recall)."""
+    return _request(topic, storyboard(script), recent, SYSTEM_FILE)
+
+
+def drawn_request(topic: str, board: str, recent: Sequence[str] = ()) -> LlmRequest:
+    """The same for a drawn video: `board` is its storyboard as text, scene by scene."""
+    return _request(topic, board, recent, DRAWN_SYSTEM_FILE)
+
+
+def _request(topic: str, board: str, recent: Sequence[str], file: str) -> LlmRequest:
     remembered = (
         "Recent videos of this series:\n" + "\n".join(f"- {line}" for line in recent) + "\n\n"
         if recent
@@ -112,8 +127,8 @@ def request(topic: str, script: Storyboard, recent: Sequence[str] = ()) -> LlmRe
     )
     return LlmRequest(
         task="director",
-        system=system_prompt(),
-        prompt=f"Topic: {topic}\n\n{remembered}{storyboard(script)}",
+        system=system_prompt(file),
+        prompt=f"Topic: {topic}\n\n{remembered}{board}",
         tags={"topic": topic},
     )
 
@@ -128,7 +143,12 @@ def parse_verdict(text: str) -> Verdict:
         raise StepError(f"the director's answer is not a verdict: {e}", retryable=True) from e
 
 
-def problems(verdict: Verdict, scenes: int, remembered: Collection[int] = frozenset()) -> list[str]:
+def problems(
+    verdict: Verdict,
+    scenes: int,
+    remembered: Collection[int] = frozenset(),
+    undrawable: str = CANNOT_DRAW,
+) -> list[str]:
     """What the writer must fix: decided here in code from the answers. Notes about a
     scene the draft does not have, or a video it was not shown, are dropped (the
     director misread the numbers)."""
@@ -151,9 +171,7 @@ def problems(verdict: Verdict, scenes: int, remembered: Collection[int] = frozen
         if n.scene <= scenes
     ]
     found += [
-        f"scene {n.scene}: image models cannot draw this well - {n.why}"
-        for n in verdict.undrawable
-        if n.scene <= scenes
+        f"scene {n.scene}: {undrawable} - {n.why}" for n in verdict.undrawable if n.scene <= scenes
     ]
     return found
 

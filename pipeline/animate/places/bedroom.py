@@ -14,7 +14,7 @@ from typing import ClassVar, Literal
 from pipeline.animate.canvas import RGB, SHORTS, Ctx, darker
 from pipeline.animate.ink import Ink, contact, glow, vgrad
 from pipeline.animate.light import LightMap
-from pipeline.animate.places.base import Place, Spot, State, get
+from pipeline.animate.places.base import Control, Place, Spot, State
 from pipeline.animate.shapes import circle, closed_curve, ellipse, poly, rrect
 
 H = SHORTS.height
@@ -23,6 +23,7 @@ DOOR_X0, DOOR_X1, DOOR_TOP = 50, 290, 560
 WINDOW = (606, 486, 278, 358)  # the glass: x, y, w, h
 GAP_X = 1172  # where the wardrobe's doors meet
 LAMP = (395, 1035)
+EYES_GAP = 0.35  # the wardrobe gap, as a state, wide enough to show the eyes
 PHONE = (448, 1142)
 Wallpaper = Literal["plain", "stripes", "dots"]
 
@@ -31,20 +32,30 @@ Wallpaper = Literal["plain", "stripes", "dots"]
 class Bedroom(Place):
     name: ClassVar[str] = "bedroom"
     width: ClassVar[float] = WIDTH
+    about: ClassVar[str] = (
+        "a bedroom at night: the door to the hall, a nightstand with a lamp and a phone, the bed"
+        " under the window, a tall wardrobe"
+    )
     spots: ClassVar[Mapping[str, Spot]] = {
-        "bed": Spot(880, 1160, "sit"),  # on the end of the bed, facing the wardrobe
-        "door": Spot(170, 1440),
-        "center": Spot(700, 1440),
-        "closet": Spot(930, 1440),  # in front of the wardrobe, the gap still in view
-        "pillow": Spot(600, 1150, "thing"),
-        "lamp": Spot(*LAMP, "thing"),
-        "nightstand": Spot(*PHONE, "thing"),  # where the phone lies
-        "window": Spot(745, 665, "thing"),
-        "closet_gap": Spot(GAP_X + 20, 900, "thing"),
-        "under_bed": Spot(775, 1310, "thing"),
-        "picture": Spot(390, 720, "thing"),
+        "bed": Spot(880, 1160, "sit", "on the end of the bed", facing=1),
+        "door": Spot(170, 1440, note="by the bedroom door"),
+        "center": Spot(700, 1440, note="the middle of the room"),
+        "closet": Spot(930, 1440, note="in front of the wardrobe, facing it"),
+        "pillow": Spot(600, 1150, "thing", "the pillow"),
+        "lamp": Spot(*LAMP, "thing", "the bedside lamp"),
+        "nightstand": Spot(*PHONE, "thing", "the nightstand, where the phone lies"),
+        "window": Spot(745, 665, "thing", "the window: rooftops, the moon, one lit window"),
+        "closet_gap": Spot(GAP_X + 20, 900, "thing", "the gap between the wardrobe doors"),
+        "under_bed": Spot(775, 1310, "thing", "the dark under the bed"),
+        "picture": Spot(390, 720, "thing", "an old portrait on the wall"),
     }
-    states: ClassVar[frozenset[str]] = frozenset({"lamp", "door", "closet", "eyes", "phone"})
+    states: ClassVar[Mapping[str, Control]] = {
+        "lamp": Control("the lamp, when it is on: 1 full, lower dims it", default=1.0),
+        "door": Control("the bedroom door: 0 shut, 1 wide open, the hall light comes in"),
+        "closet": Control("the wardrobe doors: 0 shut, 1 a wide dark gap"),
+        "eyes": Control("two pale eyes in the wardrobe gap: 0 none, 1 there", small="closet_gap"),
+        "phone": Control("the phone on the nightstand lights up: 0 dark, 1 lit"),
+    }
 
     wall: RGB = (0.36, 0.40, 0.47)
     wallpaper: Wallpaper = "dots"
@@ -61,19 +72,30 @@ class Bedroom(Place):
 
     def draw(self, c: Ctx, ink: Ink, t: float, state: State) -> None:
         self._room(c, ink)
-        self._door(c, ink, get(state, "door", 0.0))
+        self._door(c, ink, self.level(state, "door"))
         if self.picture:
             self._picture(c, ink)
         self._window(c, ink, t)
         contact(c, 395, 1352, 90, 10, 0.6)
         contact(c, 775, 1350, 290, 16, 0.6)
         contact(c, 1175, 1350, 140, 14, 0.6)
-        self._nightstand(c, ink, self._lamp_level(state), get(state, "phone", 0.0))
+        self._nightstand(c, ink, self._lamp_level(state), self.level(state, "phone"))
         self._bed(c, ink)
-        self._wardrobe(c, ink, get(state, "closet", 0.0), get(state, "eyes", 0.0))
+        self._wardrobe(c, ink, self.level(state, "closet"), self.level(state, "eyes"))
 
     def _lamp_level(self, state: State) -> float:
-        return get(state, "lamp", 1.0) if self.lamp else 0.0
+        return self.level(state, "lamp") if self.lamp else 0.0
+
+    def unseen(self, key: str, state: State) -> str | None:
+        if key == "lamp" and not self.lamp:
+            return "the lamp is off in this video (options: lamp true)"
+        if key == "phone" and not self.phone:
+            return "there is no phone on the nightstand in this video (options: phone true)"
+        if key == "eyes" and self.level(state, "closet") < EYES_GAP:
+            return (
+                f"the eyes only show in an open wardrobe: open closet to {EYES_GAP} or more first"
+            )
+        return None
 
     def _room(self, c: Ctx, ink: Ink) -> None:
         vgrad(c, 0, 0, WIDTH, 400, (0.09, 0.09, 0.12), (0.15, 0.15, 0.19))
@@ -259,7 +281,7 @@ class Bedroom(Place):
         brass = (0.62, 0.5, 0.3)
         ink.part(c, lambda q: circle(q, GAP_X - 14, 960, 8), brass, (2, -2), 2.5)
         ink.part(c, lambda q: circle(q, GAP_X + gap + 14, 960, 8), brass, (2, -2), 2.5)
-        if eyes > 0 and gap > 24:
+        if eyes > 0 and opening >= EYES_GAP:
             for ex in self._eyes(gap):
                 c.set_source_rgba(0.92, 0.92, 0.84, min(eyes, 1.0))
                 ellipse(c, ex, 880, 6, 4)
@@ -286,7 +308,7 @@ class Bedroom(Place):
         if lamp > 0:
             lm.point(*LAMP, 700, (1.0, 0.70, 0.42), 1.25 * lamp)
             lm.point(*LAMP, 160, (1.0, 0.8, 0.55), 1.4 * lamp)
-        opening = get(state, "door", 0.0)
+        opening = self.level(state, "door")
         if opening > 0 and self.hall_light:  # even a crack of light reads, so it comes up fast
             gx = DOOR_X0 + (DOOR_X1 - DOOR_X0) * (1 - 0.72 * opening)
             warm, k = (1.0, 0.66, 0.36), min(1.0, opening * 3)
@@ -295,14 +317,14 @@ class Bedroom(Place):
             )
             wedge = [(gx, 1352), (DOOR_X1, 1352), (DOOR_X1 + 160, 1720), (gx + 40, 1720)]
             lm.shape(lambda q: poly(q, wedge), warm, 0.8 * k)
-        phone = get(state, "phone", 0.0)
+        phone = self.level(state, "phone")
         if phone > 0 and self.phone:
             lm.point(PHONE[0], PHONE[1] - 10, 260, (0.6, 0.78, 1.15), 1.3 * phone)
-        gap = 70 * min(max(get(state, "closet", 0.0), 0.0), 1.0)
+        gap = 70 * min(max(self.level(state, "closet"), 0.0), 1.0)
         if gap > 0:
             lm.shadow(lambda q: q.rectangle(GAP_X, 612, gap, 706), 0.4)
-        eyes = get(state, "eyes", 0.0)
-        if eyes > 0 and gap > 24:  # they catch what little light there is
+        eyes = self.level(state, "eyes")
+        if eyes > 0 and self.level(state, "closet") >= EYES_GAP:  # they catch the little light
             for ex in self._eyes(gap):
                 lm.point(ex, 880, 22, (1.3, 1.3, 1.2), 1.8 * eyes)
 

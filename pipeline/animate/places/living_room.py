@@ -9,7 +9,7 @@ from typing import ClassVar
 from pipeline.animate.canvas import INK, RGB, SHORTS, Ctx
 from pipeline.animate.ink import Ink, contact, vgrad
 from pipeline.animate.light import LightMap
-from pipeline.animate.places.base import Place, Spot, State, get, path
+from pipeline.animate.places.base import Control, Place, Spot, State, path
 from pipeline.animate.shapes import circle, ellipse, poly, rrect
 
 H = SHORTS.height
@@ -20,15 +20,21 @@ TABLE_Y = 1196
 class LivingRoom(Place):
     name: ClassVar[str] = "living_room"
     stand: ClassVar[float] = 1430.0
+    about: ClassVar[str] = (
+        "a living room at night: a couch, a window with the moon, a wall clock, and a doorway"
+        " to the hall with the front door far off"
+    )
     spots: ClassVar[Mapping[str, Spot]] = {
-        "couch": Spot(330, 1162, "sit"),
-        "center": Spot(560, 1430),
-        "table": Spot(650, TABLE_Y - 8, "thing"),  # where a phone lies
-        "window": Spot(205, 690, "thing"),
-        "clock": Spot(740, 640, "thing"),
-        "doorway": Spot(1020, 1190, "thing"),  # the far front door, light under it
+        "couch": Spot(330, 1162, "sit", "on the couch", facing=1),
+        "center": Spot(560, 1430, note="the middle of the room"),
+        "table": Spot(650, TABLE_Y - 8, "thing", "the coffee table, where a phone can lie"),
+        "window": Spot(205, 690, "thing", "the window with the moon and a bare branch"),
+        "clock": Spot(740, 640, "thing", "the wall clock"),
+        "doorway": Spot(1020, 1190, "thing", "the doorway to the hall, the front door far off"),
     }
-    states: ClassVar[frozenset[str]] = frozenset({"hall_light"})
+    states: ClassVar[Mapping[str, Control]] = {
+        "hall_light": Control("light under the far front door: 0 none, 1 on", default=1.0),
+    }
 
     wall: RGB = (0.44, 0.45, 0.53)
     stripes: bool = True
@@ -65,7 +71,7 @@ class LivingRoom(Place):
             contact(c, 90, 1347, 62, 9, 0.55)
         self._window(c, ink, t)
         self._wall_things(c, ink, t)
-        self._doorway(c, get(state, "hall_light", 1.0))
+        self._doorway(c, self.level(state, "hall_light"))
         if self.plant:
             self._plant(c, ink)
         self._couch_and_table(c, ink)
@@ -185,4 +191,4 @@ class LivingRoom(Place):
         lm.shape(lambda q: rrect(q, 88, 506, 234, 364, 4), (1.2, 1.25, 1.3), moon)
         patch = [(110, 1352), (330, 1352), (560, 1640), (250, 1640)]  # the window on the floor
         lm.shape(lambda q: poly(q, patch), (0.55, 0.62, 0.85), moon)
-        lm.point(1020, 1190, 170, (1.0, 0.62, 0.32), 1.3 * get(state, "hall_light", 1.0))
+        lm.point(1020, 1190, 170, (1.0, 0.62, 0.32), 1.3 * self.level(state, "hall_light"))
