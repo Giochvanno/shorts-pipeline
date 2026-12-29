@@ -64,6 +64,8 @@ def test_the_prompt_carries_the_series_and_the_library(dctx: StepContext) -> Non
     assert "at most 7 words. One line, one shot" in system
     assert sb.vocabulary() in system
     assert "Structure for this video: warning." in system
+    assert "sources" not in system  # a storyboard has none: video 24 added the field
+    assert "Original fiction" in system
     assert dctx.topic in user
     assert "$" not in system + user
     only = dctx.series.model_copy(update={"drawn": DrawnConfig(places=["hallway"])})
@@ -115,16 +117,55 @@ def test_bad_answers_are_retried(dctx: StepContext, answer: str, text: str) -> N
     assert caught.value.retryable
 
 
-def test_a_storyboard_that_cannot_be_drawn_is_retried(dctx: StepContext) -> None:
-    def far(request: LlmRequest) -> str:
-        data = json.loads(fake_storyboard(request))
-        data["shots"][4]["hero"]["action"]["to"] = "keys"  # across the hall from the door
-        return json.dumps(data)
+def far(request: LlmRequest) -> str:
+    data = json.loads(fake_storyboard(request))
+    data["shots"][4]["hero"]["action"]["to"] = "keys"  # across the hall from the door
+    return json.dumps(data)
 
+
+def test_a_storyboard_that_cannot_be_drawn_gets_one_repair_then_a_retry(
+    dctx: StepContext,
+) -> None:
     llm = FakeLlm(responders={"storyboard": far, "director": DEFAULT_RESPONDERS["director"]})
-    with pytest.raises(StepError, match="out of reach from front_door") as caught:
+    with pytest.raises(StepError, match=r"after one repair: .*out of reach from front_door") as e:
         script.run(replace(dctx, llm_heavy=llm))
-    assert caught.value.retryable
+    assert e.value.retryable
+    assert [c.task for c in llm.calls] == ["storyboard", "storyboard"]
+
+
+def test_a_near_miss_goes_back_to_the_writer_with_what_is_wrong(dctx: StepContext) -> None:
+    answers = iter([far, fake_storyboard])  # the second answer fixes it
+    llm = FakeLlm(
+        responders={
+            "storyboard": lambda r: next(answers)(r),
+            "director": DEFAULT_RESPONDERS["director"],
+        }
+    )
+    result = script.run(replace(dctx, llm_heavy=llm))
+
+    assert [c.task for c in llm.calls] == ["storyboard", "storyboard", "director"]
+    repair = llm.calls[1].prompt
+    assert "Your draft:" in repair and '"keys"' in repair
+    assert "out of reach from front_door" in repair
+    assert result.notes[0].startswith("storyboard: repaired once (shot 5: reach for 'keys'")
+    board = storyboard.load(dctx.run_dir)
+    assert storyboard.check_storyboard(board, dctx.series, board.structure) == []
+
+
+def test_a_field_the_schema_does_not_know_is_repaired_too(dctx: StepContext) -> None:
+    def with_sources(request: LlmRequest) -> str:  # video 24: the writer added "sources"
+        return json.dumps({**json.loads(fake_storyboard(request)), "sources": []})
+
+    answers = iter([with_sources, fake_storyboard])
+    llm = FakeLlm(
+        responders={
+            "storyboard": lambda r: next(answers)(r),
+            "director": DEFAULT_RESPONDERS["director"],
+        }
+    )
+    script.run(replace(dctx, llm_heavy=llm))
+    assert "sources: Extra inputs are not permitted" in llm.calls[1].prompt
+    assert storyboard.load(dctx.run_dir).shots
 
 
 def test_the_director_gets_one_rewrite_in_its_own_words(dctx: StepContext) -> None:
