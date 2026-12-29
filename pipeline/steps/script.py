@@ -211,6 +211,36 @@ def _shot_rules(shots: dict[str, str], max_repeats: int | None = None) -> str:
     return "\n".join(lines) + "\n"
 
 
+def shared_values(
+    series: SeriesConfig,
+    topic: str,
+    structure: str,
+    variety: dict[str, str] | None = None,
+    recent: Sequence[str] = (),
+) -> dict[str, str]:
+    """What the script prompt and a drawn series' storyboard prompt both say."""
+    fmt = series.format
+    return {
+        "series_title": series.title,
+        "tone": series.script.tone,
+        "angle": series.script.angle,
+        "rules": "\n".join(f"  - {rule}" for rule in series.script.rules),
+        "min_words": str(math.ceil(fmt.duration_s.min * fmt.words_per_second)),
+        "max_words": str(math.floor(fmt.duration_s.max * fmt.words_per_second)),
+        "min_s": f"{fmt.duration_s.min:g}",
+        "max_s": f"{fmt.duration_s.max:g}",
+        "hook_words": str(hook_word_limit(series)),
+        "structure": structure,
+        "structure_how": _sentence(series.format.structures.get(structure, "")),
+        "content_rule": CONTENT_RULES[series.script.kind],
+        "banned_topics": ", ".join(series.script.banned_topics),
+        "variety": _variety_lines(variety or {}),
+        "memory": _memory_lines(series, recent),
+        "subject_field": ' "subject": "...",\n' if series.script.memory else "",
+        "topic": topic,
+    }
+
+
 def build_prompts(
     series: SeriesConfig,
     topic: str,
@@ -222,31 +252,15 @@ def build_prompts(
     system = Template((PROMPTS_DIR / "script_system.md").read_text(encoding="utf-8"))
     user = Template((PROMPTS_DIR / "script_user.md").read_text(encoding="utf-8"))
     values = {
-        "series_title": series.title,
-        "tone": series.script.tone,
-        "angle": series.script.angle,
-        "rules": "\n".join(f"  - {rule}" for rule in series.script.rules),
-        "min_words": str(math.ceil(fmt.duration_s.min * fmt.words_per_second)),
-        "max_words": str(math.floor(fmt.duration_s.max * fmt.words_per_second)),
-        "min_s": f"{fmt.duration_s.min:g}",
-        "max_s": f"{fmt.duration_s.max:g}",
+        **shared_values(series, topic, structure, variety, recent),
         "min_scenes": f"{fmt.scenes.min:g}",
         "max_scenes": f"{fmt.scenes.max:g}",
-        "hook_words": str(hook_word_limit(series)),
         "max_key": str(MAX_KEY_SCENES),
-        "structure": structure,
-        "structure_how": _sentence(series.format.structures.get(structure, "")),
-        "content_rule": CONTENT_RULES[series.script.kind],
-        "banned_topics": ", ".join(series.script.banned_topics),
         "forbidden": ", ".join(series.visual_bible.forbidden),
-        "variety": _variety_lines(variety or {}),
-        "memory": _memory_lines(series, recent),
-        "subject_field": ' "subject": "...",\n' if series.script.memory else "",
         "shots": _shot_rules(series.visual_bible.shots, series.visual_bible.max_shot_repeats),
         "shot_field": '"shot": "...", ' if series.visual_bible.shots else "",
         "setting_rule": SETTING_RULE if series.visual_bible.one_setting else "",
         "setting_field": ' "setting": "...",\n' if series.visual_bible.one_setting else "",
-        "topic": topic,
     }
     return system.substitute(values), user.substitute(values)
 
@@ -365,6 +379,10 @@ def script_request(system: str, prompt: str, topic: str, structure: str) -> LlmR
 
 
 def run(ctx: StepContext) -> StepResult:
+    if ctx.series.drawn is not None:  # frames drawn in code: the writer writes a storyboard
+        from pipeline.steps import storyboard  # here, not at the top: it imports this module
+
+        return storyboard.run(ctx)
     output, review = ctx.run_dir / OUTPUT, ctx.run_dir / REVIEW
     structure = choose_structure(ctx.series, ctx.video_id)
     variety = choose_variety(ctx.series, ctx.video_id)

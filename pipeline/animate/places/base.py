@@ -5,7 +5,8 @@ width, which can be wider than the frame for the camera to pan along. Its option
 a lamp on or off, the moon in the window) are dataclass fields, fixed for a whole video, so
 one room can look different from video to video. Its state (a knock shaking the door, a lamp
 flickering, a gap opening) changes every frame and comes in as numbers, usually 0 to 1;
-`states` names the ones a place reads, and anything missing takes its default.
+`states` names the ones a place reads (each a Control), and anything missing takes its
+default. The notes on places, spots and states are what the storyboard writer reads.
 """
 
 from collections.abc import Callable, Mapping
@@ -21,16 +22,31 @@ from pipeline.animate.timing import clamp
 
 State = Mapping[str, float]
 SpotKind = Literal["stand", "sit", "thing"]
+Facing = Literal[-1, 0, 1]
 
 
 @dataclass(frozen=True, slots=True)
 class Spot:
     """A named point. stand: the floor under a character's feet; sit: where the pelvis goes
-    on a seat; thing: an object to look at, reach for or cut to (a door, a lamp)."""
+    on a seat; thing: an object to look at, reach for or cut to (a door, a lamp).
+    note says what it is, for the storyboard; a seat faces one way (1 right, -1 left)."""
 
     x: float
     y: float
     kind: SpotKind = "stand"
+    note: str = ""
+    facing: Facing = 0
+
+
+@dataclass(frozen=True, slots=True)
+class Control:
+    """A state a place reads every frame. A level goes from 0 to 1 and stays; a pulse is a
+    moment (a knock) that dies away. small: the spot it shows at, when it only reads close."""
+
+    about: str
+    default: float = 0.0
+    pulse: bool = False
+    small: str | None = None
 
 
 @dataclass(frozen=True)
@@ -40,8 +56,9 @@ class Place:
     floor: ClassVar[float] = 1352.0  # where the wall meets the floor
     stand: ClassVar[float] = 1440.0  # the line characters stand on, in front of the furniture
     scale: ClassVar[float] = 1.0  # a character's size here
+    about: ClassVar[str] = ""  # one line, for the storyboard
     spots: ClassVar[Mapping[str, Spot]] = {}
-    states: ClassVar[frozenset[str]] = frozenset()
+    states: ClassVar[Mapping[str, Control]] = {}
 
     def draw(self, c: Ctx, ink: Ink, t: float, state: State) -> None:
         """The room, before any character: call ink.begin(t) first."""
@@ -54,6 +71,14 @@ class Place:
     def light(self, lm: LightMap, t: float, state: State) -> None:
         """The room's own lights, onto a map already looking through the shot's camera."""
         raise NotImplementedError
+
+    def level(self, state: State, key: str) -> float:
+        """A state's value this frame, or its default."""
+        return float(state.get(key, self.states[key].default))
+
+    def unseen(self, key: str, state: State) -> str | None:
+        """Why turning `key` up would not show in this state (a lamp that is off), or None."""
+        return None
 
     def pelvis(self, spot: str | Spot, s: float | None = None) -> Point:
         """Where a character's pelvis goes to stand or sit at a spot."""
@@ -68,10 +93,6 @@ class Place:
         if self.width <= 2 * half:
             return self.width / 2
         return clamp(x, half, self.width - half)
-
-
-def get(state: State, key: str, default: float) -> float:
-    return float(state.get(key, default))
 
 
 def path(shape: Callable[..., None], *args: Any) -> PathFn:

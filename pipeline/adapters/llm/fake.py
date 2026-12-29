@@ -8,6 +8,7 @@ import hashlib
 import json
 import re
 from collections.abc import Callable, Mapping
+from typing import Any
 
 from pipeline.adapters.llm.base import LlmRequest, LlmResponse
 
@@ -98,6 +99,71 @@ def fake_script(request: LlmRequest) -> str:
     )
 
 
+# Read from the storyboard prompt (pipeline/prompts/storyboard_system.md).
+_SHOT_RANGE = re.compile(r"^- (\d+) to (\d+) shots\.", re.MULTILINE)
+_MIN_WORDS = re.compile(r"^- Total length: (\d+) to \d+ spoken words", re.MULTILINE)
+
+# A short story in the library's own words: every place, spot and state exists, the
+# hook is five words, no line is longer than five, and no frame repeats the one before.
+_BOARD: list[dict[str, Any]] = [
+    {"narration": "Your phone lights up again.", "place": "bedroom", "camera": "wide",
+     "hero": {"at": "bed", "feeling": "uneasy", "holds": "phone"},
+     "sounds": [{"cue": "buzz", "at": 0.1}]},
+    {"narration": "Sam wants you downstairs now.", "show": "phone",
+     "phone": {"contact": "Sam", "clock": "2:14", "messages": [
+         {"text": "are you awake", "at": 0.1}, {"text": "open the door", "at": 0.5}]}},
+    {"narration": "You walk to the door.", "place": "hallway", "camera": "wide",
+     "hero": {"at": "living_doorway", "feeling": "uneasy",
+              "action": {"do": "walk", "to": "front_door", "at": 0.05}}},
+    {"narration": "Two feet wait outside it.", "place": "hallway", "camera": "close",
+     "focus": "under_door", "changes": [{"at": 0.4, "set": "feet", "to": 1, "how": "snap"}],
+     "sounds": [{"cue": "creak", "at": 0.4}]},
+    {"narration": "Your hand finds the chain.", "place": "hallway", "camera": "medium",
+     "focus": "hero", "hero": {"at": "front_door", "feeling": "afraid",
+                               "action": {"do": "reach", "to": "chain", "at": 0.3}},
+     "changes": [{"at": 0.7, "set": "knock", "how": "pulse", "times": 3}]},
+    {"narration": "Behind you, the wardrobe opens.", "place": "bedroom", "camera": "close",
+     "focus": "closet_gap", "move": "push_in",
+     "changes": [{"at": 0.1, "set": "closet", "to": 0.6}, {"at": 0.7, "set": "eyes", "to": 1,
+                                                          "how": "snap"}],
+     "sounds": [{"cue": "sting", "at": 0.7}]},
+    {"narration": "Then Sam texts you again.", "show": "phone",
+     "phone": {"contact": "Sam", "clock": "2:15", "messages": [
+         {"text": "why are you whispering", "at": 0.2}]}},
+    {"narration": "Sam was never outside.", "show": "black",
+     "sounds": [{"cue": "boom", "at": 0.2}], "highlight": "never"},
+]  # fmt: skip
+_QUIET: dict[str, Any] = {
+    "narration": "The house is very quiet.",
+    "place": "living_room",
+    "camera": "wide",
+    "hero": {"at": "couch", "feeling": "calm"},
+}
+
+
+def fake_storyboard(request: LlmRequest) -> str:
+    topic = request.tags.get("topic", "this story")
+    shots = [dict(shot) for shot in _BOARD]
+    wanted = _SHOT_RANGE.search(request.system)
+    least = _MIN_WORDS.search(request.system)
+    low, high = (int(wanted.group(1)), int(wanted.group(2))) if wanted else (len(shots),) * 2
+    need = max(low, -(-int(least.group(1)) // 5)) if least else low
+    while len(shots) < min(need, high):  # before the last phone shot, framed in turn
+        camera = ("wide", "medium")[len(shots) % 2]
+        shots.insert(len(shots) - 2, {**_QUIET, "camera": camera})
+    del shots[high:-1]
+    subject = {"subject": f"the visitor of {topic}"} if _SUBJECT in request.system else {}
+    return json.dumps(
+        {
+            "structure": request.tags.get("structure", ""),
+            **subject,
+            "look": {"hoodie": "green", "hair": "brown", "skin": "medium"},
+            "places": {"bedroom": {"options": {"lamp": True}, "state": {"lamp": 0.8}}},
+            "shots": shots,
+        }
+    )
+
+
 def fake_package(request: LlmRequest) -> str:
     topic = request.tags.get("topic", "this video")
     return json.dumps(
@@ -130,6 +196,7 @@ def fake_director(request: LlmRequest) -> str:
 
 DEFAULT_RESPONDERS: Mapping[str, Responder] = {
     "script": fake_script,
+    "storyboard": fake_storyboard,
     "package": fake_package,
     "director": fake_director,
 }
