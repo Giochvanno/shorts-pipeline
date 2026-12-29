@@ -13,6 +13,10 @@ An AI pipeline that turns an idea into a ready-to-publish YouTube Short.
   the voice paced with pauses and the cuts placed on its words; camera motion, looks such
   as VHS, loudness with a true-peak limiter, music that ducks under the voice; and the
   upload text (titles, description, hashtags, pinned comment) next to the video.
+- **In progress:** drawn videos, a second renderer: frames drawn in code (a jointed character,
+  light maps, a hand-drawn ink look) from a storyboard the model writes
+  ([decision](docs/decisions/drawn-renderer.md)). The foundation is built and tested; the
+  channel's first animated Short came out of `lab/drawn-demo/`.
 - **Planned:** animated scenes (the video adapter and the parallax are built and tested, the
   render does not call them yet), recurring creatures and places, long videos assembled from
   parts, upload. Until then a person watches the video and uploads it.
@@ -108,7 +112,12 @@ assets/music/        your music library, kept off git (licences): see its README
 config/              channel.yaml (models, budget, upload) + series/*.yaml (style bibles)
                      + topics/*.yaml; everything about a niche lives in its series file:
                      fact-of-day (facts with sources), analog-horror (original fiction)
+lab/                 experiments before they become code: drawn-demo (a 29 s short drawn and
+                     scored in code, the first animated Short)
 pipeline/            core library
+  animate/           drawn videos: shapes, ink (clean or hand-drawn: wobble, line boil, brush
+                     weight, hatching), light maps, a jointed character with IK and a walk,
+                     text and the Shorts safe area, post (grain, paper, glitch), encoding
   config.py          typed config schema; hard rules live in code, not YAML
   state.py           SQLite: step statuses (paused_budget too), restart where it stopped, crash recovery,
                      every frame review with its reasons (counted by status)
